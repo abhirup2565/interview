@@ -7,9 +7,8 @@ from app.core.exceptions import ConflictException, NotFoundException
 
 
 class CandidateService:
-    def __init__(self, db: Session, actor_id: str | None = None):
+    def __init__(self, db: Session):
         self.db = db
-        self.actor_id = actor_id  # employee_id written to the audit columns
 
     def list(self, skip: int = 0, limit: int = 20) -> tuple[list[Candidate], int]:
         total = self.db.scalar(select(func.count()).select_from(Candidate)) or 0
@@ -27,7 +26,7 @@ class CandidateService:
     def create(self, payload: CandidateCreate) -> Candidate:
         self._ensure_email_free(payload.email)
         candidate = Candidate(**payload.model_dump())
-        candidate.set_audit_mixin_on_create(self.actor_id)
+        candidate.set_audit_mixin_on_create()
         self.db.add(candidate)
         self.db.commit()
         self.db.refresh(candidate)
@@ -40,7 +39,7 @@ class CandidateService:
             self._ensure_email_free(changes["email"])
         for field, value in changes.items():
             setattr(candidate, field, value)
-        candidate.set_audit_mixin_on_update(self.actor_id)
+        candidate.set_audit_mixin_on_update()
         self.db.commit()
         self.db.refresh(candidate)
         return candidate

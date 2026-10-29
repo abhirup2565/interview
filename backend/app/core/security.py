@@ -1,32 +1,67 @@
-"""JWT access tokens."""
+"""JWT access and refresh tokens.
 
+Both tokens carry the session id (`sid`). The session row is what gets revoked
+on sign-out, so a token is only accepted while its session is active.
+"""
+
+import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
 
 import jwt
 
 from app.core.config import settings
 
+TokenType = Literal["access", "refresh"]
 
-def create_access_token(employee_id: str) -> str:
+
+def _encode(claims: dict[str, Any]) -> str:
+    return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def create_access_token(employee_id: str, session_id: str) -> str:
     now = datetime.now(timezone.utc)
-    payload = {
-        "sub": employee_id,
-        "iat": now,
-        "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-    }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return _encode(
+        {
+            "sub": employee_id,
+            "sid": session_id,
+            "jti": uuid.uuid4().hex,
+            "type": "access",
+            "iat": now,
+            "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        }
+    )
 
 
-def decode_access_token(token: str) -> str | None:
-    """Return the employee_id from a valid token, or None."""
+def create_refresh_token(employee_id: str, session_id: str, jti: str, expires_at: datetime) -> str:
+    """`expires_at` is the session's expiry (naive UTC), so rotating the
+    refresh token never extends the session."""
+    return _encode(
+        {
+            "sub": employee_id,
+            "sid": session_id,
+            "jti": jti,
+            "type": "refresh",
+            "iat": datetime.now(timezone.utc),
+            "exp": expires_at.replace(tzinfo=timezone.utc),
+        }
+    )
+
+
+def decode_token(token: str, expected_type: TokenType) -> dict[str, Any] | None:
+    """Return the claims of a valid, unexpired token of the expected type, else None."""
     try:
-        payload = jwt.decode(
+        claims = jwt.decode(
             token,
             settings.SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp", "iat", "sub", "sid", "jti", "type"]},
         )
     except jwt.PyJWTError:
         return None
-    subject = payload.get("sub")
-    return subject if isinstance(subject, str) and subject else None
+    if claims.get("type") != expected_type:
+        return None
+    for key in ("sub", "sid", "jti"):
+        if not isinstance(claims.get(key), str) or not claims[key]:
+            return None
+    return claims

@@ -22,6 +22,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 
 from app import models  # noqa: E402,F401
 from app.core.database import Base, SessionLocal, engine, ensure_database_exists, server_url  # noqa: E402
+from app.core.context import request_context  # noqa: E402
 from app.core.rbac import ADMIN_ROLE  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.role_access.role_service import RoleService  # noqa: E402
@@ -80,10 +81,11 @@ def client():
 def admin_headers(client, db):
     """Seed role_access data from SQL, then log in as a fresh ADMIN user."""
     run_seed_files("role_access")
-    UserService(db, actor_id="SYSTEM").create_user("Admin", ADMIN_ID, ADMIN_PASSWORD)
-    roles = RoleService(db, actor_id="SYSTEM")
-    roles.set_user_roles(ADMIN_ID, [roles.get_role_by_name(ADMIN_ROLE).id])
+    with request_context("SYSTEM"):
+        UserService(db).create_user("Admin", ADMIN_ID, ADMIN_PASSWORD)
+        roles = RoleService(db)
+        roles.set_user_roles(ADMIN_ID, [roles.get_role_by_name(ADMIN_ROLE).id])
 
-    response = client.post("/api/v1/auth/login", json={"employee_id": ADMIN_ID, "password": ADMIN_PASSWORD})
+    response = client.post("/api/v1/auth/signin", json={"employee_id": ADMIN_ID, "password": ADMIN_PASSWORD})
     assert response.status_code == 200, response.json()
     return {"Authorization": f"Bearer {response.json()['data']['access_token']}"}

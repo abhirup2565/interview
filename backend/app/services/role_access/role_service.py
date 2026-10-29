@@ -18,11 +18,10 @@ from app.models.user.user import User
 class RoleService:
     """Roles, permissions, user-role assignments and authorization checks."""
 
-    def __init__(self, db: Session, actor_id: str | None = None):
+    def __init__(self, db: Session):
         self.db = db
-        self.actor_id = actor_id  # employee_id written to the audit columns
-        self.actions = ActionService(db, actor_id)
-        self.resources = ResourceService(db, actor_id)
+        self.actions = ActionService(db)
+        self.resources = ResourceService(db)
 
     # ---------- Roles ----------
 
@@ -41,7 +40,7 @@ class RoleService:
     def create_role(self, role_name: str) -> Role:
         self._ensure_role_name_free(role_name)
         role = Role(role=role_name)
-        role.set_audit_mixin_on_create(self.actor_id)
+        role.set_audit_mixin_on_create()
         with transaction(self.db):
             self.db.add(role)
         return role
@@ -52,7 +51,7 @@ class RoleService:
             self._ensure_role_name_free(role_name, exclude_id=role_id)
         with transaction(self.db):
             role.role = role_name
-            role.set_audit_mixin_on_update(self.actor_id)
+            role.set_audit_mixin_on_update()
         return role
 
     def delete_role(self, role_id: int) -> None:
@@ -106,7 +105,7 @@ class RoleService:
         self._validate_permission_refs(role_id, action_id, resource_id)
         self._ensure_permission_free(role_id, action_id, resource_id)
         permission = RolePermission(role_id=role_id, action_id=action_id, resource_id=resource_id)
-        permission.set_audit_mixin_on_create(self.actor_id)
+        permission.set_audit_mixin_on_create()
         with transaction(self.db):
             self.db.add(permission)
         return permission
@@ -129,7 +128,7 @@ class RoleService:
             permission.role_id = new_role
             permission.action_id = new_action
             permission.resource_id = new_resource
-            permission.set_audit_mixin_on_update(self.actor_id)
+            permission.set_audit_mixin_on_update()
         return permission
 
     def delete_permission(self, permission_id: int) -> None:
@@ -172,11 +171,11 @@ class RoleService:
                 should_be_active = role_id in wanted
                 if mapping.is_active != should_be_active:
                     mapping.is_active = should_be_active
-                    mapping.set_audit_mixin_on_update(self.actor_id)
+                    mapping.set_audit_mixin_on_update()
             for role_id in wanted:
                 if role_id not in existing:
                     mapping = UserRoleMapping(employee_id=employee_id, role_id=role_id, is_active=True)
-                    mapping.set_audit_mixin_on_create(self.actor_id)
+                    mapping.set_audit_mixin_on_create()
                     self.db.add(mapping)
         return self.get_user_roles(employee_id)
 
@@ -193,7 +192,7 @@ class RoleService:
             raise NotFoundException(f"User {employee_id} has no active assignment for role {role_id}")
         with transaction(self.db):
             mapping.is_active = False
-            mapping.set_audit_mixin_on_update(self.actor_id)
+            mapping.set_audit_mixin_on_update()
 
     # ---------- Authorization ----------
 

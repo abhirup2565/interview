@@ -11,9 +11,8 @@ UNSET: Any = object()
 
 
 class ResourceService:
-    def __init__(self, db: Session, actor_id: str | None = None):
+    def __init__(self, db: Session):
         self.db = db
-        self.actor_id = actor_id  # employee_id written to the audit columns
 
     def list_all(self) -> list[Resource]:
         return list(self.db.scalars(select(Resource).order_by(Resource.id)))
@@ -30,7 +29,7 @@ class ResourceService:
     def create_resource(self, resource_code: str, resource_description: str | None = None) -> Resource:
         self._ensure_code_free(resource_code)
         resource = Resource(resource_code=resource_code, resource_description=resource_description)
-        resource.set_audit_mixin_on_create(self.actor_id)
+        resource.set_audit_mixin_on_create()
         with transaction(self.db):
             self.db.add(resource)
         return resource
@@ -50,7 +49,7 @@ class ResourceService:
                 resource.resource_code = resource_code
             if resource_description is not UNSET:
                 resource.resource_description = resource_description
-            resource.set_audit_mixin_on_update(self.actor_id)
+            resource.set_audit_mixin_on_update()
         return resource
 
     def delete_resource(self, resource_id: int) -> None:

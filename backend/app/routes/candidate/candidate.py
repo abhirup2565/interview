@@ -6,12 +6,15 @@ from app.services.candidate.candidate_service import CandidateService
 from app.core.database import get_db
 from app.core.response import APIResult
 from app.core.router import StandardAPIRouter
+from app.routes.dependencies import get_current_user
 
-router = StandardAPIRouter(prefix="/candidates", tags=["Candidates"])
+# Any signed-in user; the token is enforced by AuthMiddleware.
+router = StandardAPIRouter(
+    prefix="/candidates", tags=["Candidates"], dependencies=[Depends(get_current_user)]
+)
 
 
 def get_service(db: Session = Depends(get_db)) -> CandidateService:
-    # Candidate routes are not protected yet, so there is no user for the audit columns.
     return CandidateService(db)
 
 

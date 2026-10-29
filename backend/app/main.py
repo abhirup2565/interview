@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.core.auth_middleware import AuthMiddleware
 from app.core.config import settings
 from app.core.database import Base, engine, ensure_database_exists
 from app.core.exceptions import register_exception_handlers
@@ -29,6 +30,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title=settings.APP_NAME, debug=settings.DEBUG, lifespan=lifespan)
 
+    # Added first so CORS (added last) is the outermost layer and answers preflights.
+    app.add_middleware(AuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],

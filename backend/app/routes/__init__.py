@@ -1,9 +1,10 @@
 from fastapi import APIRouter
 
+from app.routes.auth import auth
 from app.routes.candidate import candidate
 from app.routes.health import health
 from app.routes.role_access import action, permission, resource, role, user_role
-from app.routes.user import auth, user
+from app.routes.user import user
 
 api_router = APIRouter()
 api_router.include_router(health.router)

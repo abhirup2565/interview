@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy import func, select
 
+from app.core.context import request_context
 from app.core.exceptions import ConflictException, NotFoundException
 from app.models.role_access import RolePermission, UserRoleMapping
 from app.services.role_access.role_service import RoleService
@@ -10,14 +11,21 @@ from tests.conftest import run_seed_files
 ACTOR = "TESTER"
 
 
+@pytest.fixture(autouse=True)
+def signed_in_actor():
+    """Act as ACTOR, like the auth middleware does for a real request."""
+    with request_context(ACTOR, "test-session"):
+        yield
+
+
 @pytest.fixture
 def users(db):
-    return UserService(db, actor_id=ACTOR)
+    return UserService(db)
 
 
 @pytest.fixture
 def rbac(db):
-    return RoleService(db, actor_id=ACTOR)
+    return RoleService(db)
 
 
 @pytest.fixture
@@ -37,8 +45,8 @@ def test_audit_fields_on_create_and_update(rbac):
     assert role.created_by == ACTOR and role.created_at is not None
     assert role.modified_by is None and role.modified_at is None
 
-    other = RoleService(rbac.db, actor_id="EDITOR")
-    updated = other.update_role(role.id, "HR_MANAGER")
+    with request_context("EDITOR"):
+        updated = rbac.update_role(role.id, "HR_MANAGER")
     assert updated.created_by == ACTOR
     assert updated.modified_by == "EDITOR" and updated.modified_at >= updated.created_at
 

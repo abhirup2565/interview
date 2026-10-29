@@ -7,7 +7,7 @@ API = "/api/v1"
 
 
 def login(client, employee_id, password):
-    return client.post(f"{API}/auth/login", json={"employee_id": employee_id, "password": password})
+    return client.post(f"{API}/auth/signin", json={"employee_id": employee_id, "password": password})
 
 
 def auth(client, employee_id, password):
@@ -201,12 +201,18 @@ def test_action_and_resource_endpoints(client, admin_headers):
     assert client.get(f"{API}/resources/{resource['id']}", headers=admin_headers).status_code == 404
 
 
-def test_candidate_routes_still_work_with_audit_fields(client):
-    response = client.post(f"{API}/candidates", json={"full_name": "Ivy", "email": "ivy@example.com"})
+def test_candidate_routes_need_token_and_record_audit_user(client, admin_headers):
+    body = {"full_name": "Ivy", "email": "ivy@example.com"}
+    assert client.post(f"{API}/candidates", json=body).status_code == 401
+
+    response = client.post(f"{API}/candidates", json=body, headers=admin_headers)
     assert response.status_code == 201
     created = response.json()["data"]
-    assert created["created_at"] and created["created_by"] is None and created["modified_at"] is None
+    assert created["created_by"] == ADMIN_ID and created["created_at"]
+    assert created["modified_by"] is None and created["modified_at"] is None
 
-    patched = client.patch(f"{API}/candidates/{created['id']}", json={"phone": "123"}).json()["data"]
-    assert patched["modified_at"] is not None
-    assert client.get(f"{API}/candidates").json()["total_records"] == 1
+    patched = client.patch(
+        f"{API}/candidates/{created['id']}", json={"phone": "123"}, headers=admin_headers
+    ).json()["data"]
+    assert patched["modified_by"] == ADMIN_ID and patched["modified_at"] is not None
+    assert client.get(f"{API}/candidates", headers=admin_headers).json()["total_records"] == 1

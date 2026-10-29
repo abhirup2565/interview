@@ -8,7 +8,7 @@ from app.core.exceptions import BadRequestException
 from app.core.response import APIResult
 from app.core.router import StandardAPIRouter
 from app.core.rbac import ActionCode, ResourceCode
-from app.routes.dependencies import get_current_user, require_permission
+from app.routes.dependencies import require_permission
 from app.models.user.user import User
 from app.schemas.user.user import PasswordChange, UserCreate, UserNameOut, UserOut
 from app.services.user.user_service import UserService
@@ -18,11 +18,8 @@ router = StandardAPIRouter(prefix="/users", tags=["Users"])
 EmployeeIdPath = Annotated[str, Path(min_length=1, max_length=50)]
 
 
-def get_user_service(
-    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
-) -> UserService:
-    """UserService that records the current user in the audit columns."""
-    return UserService(db, actor_id=current_user.employee_id)
+def get_user_service(db: Session = Depends(get_db)) -> UserService:
+    return UserService(db)
 
 
 @router.post(
