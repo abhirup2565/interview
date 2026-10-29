@@ -1,6 +1,6 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.core.schemas import AuditOut
 
 
 class CandidateBase(BaseModel):
@@ -21,9 +21,7 @@ class CandidateUpdate(BaseModel):
     position_applied: str | None = Field(default=None, max_length=150)
 
 
-class CandidateOut(CandidateBase):
+class CandidateOut(CandidateBase, AuditOut):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    created_at: datetime
-    updated_at: datetime

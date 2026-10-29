@@ -1,16 +1,17 @@
 from fastapi import Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.schemas.candidate.candidate import CandidateCreate, CandidateOut, CandidateUpdate
+from app.services.candidate.candidate_service import CandidateService
 from app.core.database import get_db
 from app.core.response import APIResult
 from app.core.router import StandardAPIRouter
-from app.schemas.candidate import CandidateCreate, CandidateOut, CandidateUpdate
-from app.services.candidate_service import CandidateService
 
 router = StandardAPIRouter(prefix="/candidates", tags=["Candidates"])
 
 
 def get_service(db: Session = Depends(get_db)) -> CandidateService:
+    # Candidate routes are not protected yet, so there is no user for the audit columns.
     return CandidateService(db)
 
 

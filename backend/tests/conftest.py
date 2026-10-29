@@ -1,0 +1,89 @@
+"""Tests run against a separate MySQL database: <DATABASE_URL db name>_test.
+It is created at the start of the run and dropped at the end."""
+
+import os
+from pathlib import Path
+
+from dotenv import dotenv_values
+from sqlalchemy import make_url
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+SEED_DIR = BACKEND_DIR / "seed"
+
+_env = dotenv_values(BACKEND_DIR / ".env")
+_url = make_url(os.environ.get("DATABASE_URL") or _env["DATABASE_URL"])
+TEST_DB_NAME = f"{_url.database}_test"
+os.environ["DATABASE_URL"] = _url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
+os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789-abcdefghijklmnop")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
+
+from app import models  # noqa: E402,F401
+from app.core.database import Base, SessionLocal, engine, ensure_database_exists, server_url  # noqa: E402
+from app.core.rbac import ADMIN_ROLE  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services.role_access.role_service import RoleService  # noqa: E402
+from app.services.user.user_service import UserService  # noqa: E402
+
+ADMIN_ID = "ADMIN001"
+ADMIN_PASSWORD = "admin-pass-123"
+
+
+def run_seed_files(*folders: str) -> None:
+    """Execute seed/<folder>/*.sql in name order, like a DBA would."""
+    for folder in folders:
+        for path in sorted((SEED_DIR / folder).glob("*.sql")):
+            lines = [line for line in path.read_text().splitlines() if not line.strip().startswith("--")]
+            with engine.begin() as conn:
+                for statement in "\n".join(lines).split(";"):
+                    if statement.strip():
+                        conn.exec_driver_sql(statement)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def test_database():
+    ensure_database_exists()
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    yield
+    engine.dispose()
+    server = create_engine(server_url(os.environ["DATABASE_URL"]))
+    with server.connect() as conn:
+        conn.execute(text(f"DROP DATABASE IF EXISTS `{TEST_DB_NAME}`"))
+    server.dispose()
+
+
+@pytest.fixture(autouse=True)
+def clean_tables():
+    with engine.begin() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+    yield
+
+
+@pytest.fixture
+def db():
+    session = SessionLocal()
+    yield session
+    session.close()
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def admin_headers(client, db):
+    """Seed role_access data from SQL, then log in as a fresh ADMIN user."""
+    run_seed_files("role_access")
+    UserService(db, actor_id="SYSTEM").create_user("Admin", ADMIN_ID, ADMIN_PASSWORD)
+    roles = RoleService(db, actor_id="SYSTEM")
+    roles.set_user_roles(ADMIN_ID, [roles.get_role_by_name(ADMIN_ROLE).id])
+
+    response = client.post("/api/v1/auth/login", json={"employee_id": ADMIN_ID, "password": ADMIN_PASSWORD})
+    assert response.status_code == 200, response.json()
+    return {"Authorization": f"Bearer {response.json()['data']['access_token']}"}
