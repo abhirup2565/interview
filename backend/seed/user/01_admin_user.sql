@@ -5,7 +5,7 @@
 -- Safe to run more than once: an existing user is left unchanged.
 
 INSERT INTO users (name, employee_id, password, is_active, created_by, created_at)
-SELECT 'Admin', 'EMP001', 'ChangeMe@123', 1, 'SYSTEM', UTC_TIMESTAMP()
+SELECT 'Admin', 'EMP001', 'admin@123', 1, 'SYSTEM', UTC_TIMESTAMP()
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM users WHERE employee_id = 'EMP001');
 
