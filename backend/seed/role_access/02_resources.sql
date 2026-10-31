@@ -9,5 +9,9 @@ FROM (
     UNION ALL SELECT 'RESOURCE', 'Resources that can be protected'
     UNION ALL SELECT 'PERMISSION', 'Role permissions'
     UNION ALL SELECT 'USER_ROLE', 'User role assignments'
+    UNION ALL SELECT 'AUTHORISER', 'People who can approve steps'
+    UNION ALL SELECT 'AUTHORISER_GROUP', 'Authoriser groups and their members'
+    UNION ALL SELECT 'AUTHORISATION_TEMPLATE', 'Approval chains and their steps'
+    UNION ALL SELECT 'AUTHORISATION_REQUEST', 'Approval requests (view, start, cancel)'
 ) AS v
 WHERE NOT EXISTS (SELECT 1 FROM resources r WHERE r.resource_code = v.resource_code);

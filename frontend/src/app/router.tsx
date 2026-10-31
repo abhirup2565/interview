@@ -4,6 +4,9 @@ import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { MainLayout } from '@/app/layouts/MainLayout'
 import { NotFound } from '@/components/common/NotFound'
 import { SignInPage } from '@/features/auth/pages/SignInPage'
+import { ApprovalSetupPage } from '@/features/authorisation/pages/ApprovalSetupPage'
+import { ApprovalsPage } from '@/features/authorisation/pages/ApprovalsPage'
+import { RequestDetailPage } from '@/features/authorisation/pages/RequestDetailPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 import { RoleAssignmentPage } from '@/features/role-access/pages/RoleAssignmentPage'
 import { UsersPage } from '@/features/users/pages/UsersPage'
@@ -21,6 +24,9 @@ export const router = createBrowserRouter([
       { index: true, element: <DashboardPage /> },
       { path: '/users', element: <UsersPage /> },
       { path: '/role-assignment', element: <RoleAssignmentPage /> },
+      { path: '/approvals', element: <ApprovalsPage /> },
+      { path: '/approvals/:requestId', element: <RequestDetailPage /> },
+      { path: '/approval-setup', element: <ApprovalSetupPage /> },
     ],
   },
   // Development-only component demo. Not included in production builds.

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.routes.auth import auth
+from app.routes.authorisation import authoriser, group, request, template
 from app.routes.candidate import candidate
 from app.routes.health import health
 from app.routes.role_access import action, permission, resource, role, user_role
@@ -16,4 +17,8 @@ api_router.include_router(role.router)
 api_router.include_router(permission.router)
 api_router.include_router(action.router)
 api_router.include_router(resource.router)
+api_router.include_router(authoriser.router)
+api_router.include_router(group.router)
+api_router.include_router(template.router)
+api_router.include_router(request.router)
 api_router.include_router(candidate.router)

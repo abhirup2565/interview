@@ -1,5 +1,6 @@
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,7 @@ from app.core.auth_middleware import AuthMiddleware
 from app.core.config import settings
 from app.core.database import Base, engine, ensure_database_exists
 from app.core.exceptions import register_exception_handlers
+from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.routes import api_router
 
 logging.basicConfig(level=logging.DEBUG if settings.DEBUG else logging.INFO)
@@ -23,7 +25,20 @@ async def lifespan(app: FastAPI):
         logger.info("Database tables are ready")
     except Exception as exc:  # keep the API up even if MySQL is down
         logger.error("Could not connect to the database: %s", exc)
+
+    # Deliver outbox events (e.g. approval requests) to observers in the background.
+    # A notification-service forwarder will be subscribed here later.
+    outbox_dispatcher.subscribe(logging_observer)  # no-op if already subscribed
+    dispatch_task = None
+    if settings.OUTBOX_DISPATCH_ENABLED:
+        dispatch_task = asyncio.create_task(run_dispatch_loop(outbox_dispatcher, settings.OUTBOX_POLL_SECONDS))
+
     yield
+
+    if dispatch_task is not None:
+        dispatch_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await dispatch_task
     engine.dispose()
 
 

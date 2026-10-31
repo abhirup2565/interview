@@ -15,6 +15,8 @@ _url = make_url(os.environ.get("DATABASE_URL") or _env["DATABASE_URL"])
 TEST_DB_NAME = f"{_url.database}_test"
 os.environ["DATABASE_URL"] = _url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
 os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789-abcdefghijklmnop")
+# Tests call the outbox dispatcher themselves; no background loop.
+os.environ["OUTBOX_DISPATCH_ENABLED"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

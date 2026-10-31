@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 
 import { Logo } from '@/components/brand/Logo'
+import { useInbox } from '@/features/authorisation/hooks'
 import { cn } from '@/lib/utils'
 
 const iconProps = {
@@ -35,15 +36,33 @@ const icons = {
       <path d="m7.5 10 1.8 1.8 3.2-3.6" strokeLinecap="round" />
     </svg>
   ),
+  approvals: (
+    <svg {...iconProps} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3.5" y="3" width="13" height="14.5" rx="2" />
+      <path d="m7 10 2 2 4-4.5M7 14.5h6" />
+    </svg>
+  ),
+  setup: (
+    <svg {...iconProps} strokeLinecap="round">
+      <path d="M4 5.5h7M15 5.5h1M4 10h2M10 10h6M4 14.5h9M17 14.5h-1" />
+      <circle cx="13" cy="5.5" r="1.8" />
+      <circle cx="8" cy="10" r="1.8" />
+      <circle cx="14.5" cy="14.5" r="1.8" />
+    </svg>
+  ),
 } satisfies Record<string, ReactNode>
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: icons.dashboard, end: true },
   { to: '/users', label: 'Users', icon: icons.users, end: false },
   { to: '/role-assignment', label: 'Role assignment', icon: icons.roles, end: false },
+  { to: '/approvals', label: 'Approvals', icon: icons.approvals, end: false, badge: 'inbox' as const },
+  { to: '/approval-setup', label: 'Approval setup', icon: icons.setup, end: false },
 ]
 
 export function Sidebar() {
+  // Requests waiting for the signed-in user (refreshes every minute).
+  const waiting = useInbox().data?.length ?? 0
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
       <div className="flex h-16 items-center px-5">
@@ -64,6 +83,12 @@ export function Sidebar() {
           >
             {item.icon}
             {item.label}
+            {'badge' in item && waiting > 0 && (
+              <span className="ml-auto rounded-full bg-brand-600 px-2 py-0.5 text-xs font-semibold text-white">
+                {waiting}
+                <span className="sr-only"> waiting for you</span>
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>

@@ -35,20 +35,24 @@ def get_current_user(
     return user
 
 
+def user_has_permission(db: Session, user: User, action: ActionCode, resource: ResourceCode) -> bool:
+    """Whether the user's roles grant `action` on `resource`."""
+    service = RoleService(db)
+    action_row = service.actions.get_by_code(action)
+    resource_row = service.resources.get_by_code(resource)
+    return (
+        action_row is not None
+        and resource_row is not None
+        and service.is_user_authorised(user.employee_id, action_row.id, resource_row.id)
+    )
+
+
 def require_permission(action: ActionCode, resource: ResourceCode) -> Callable[..., User]:
     """Dependency that allows the request only if the current user's roles
     grant `action` on `resource`. Returns the current user."""
 
     def checker(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
-        service = RoleService(db)
-        action_row = service.actions.get_by_code(action)
-        resource_row = service.resources.get_by_code(resource)
-        allowed = (
-            action_row is not None
-            and resource_row is not None
-            and service.is_user_authorised(user.employee_id, action_row.id, resource_row.id)
-        )
-        if not allowed:
+        if not user_has_permission(db, user, action, resource):
             raise ForbiddenException(f"You do not have permission to {action} {resource}")
         return user
 

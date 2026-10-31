@@ -40,3 +40,17 @@ export async function withEditErrors<T>(run: () => Promise<T>): Promise<T> {
 export function errorMessage(error: unknown) {
   return error instanceof Error && error.message ? error.message : 'Something went wrong.'
 }
+
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403
+}
+
+/**
+ * A message for the user. A 403 becomes "You don't have permission to {action}."
+ * (the UI shows every action; the backend decides), anything else keeps the
+ * server's message.
+ */
+export function friendlyError(error: unknown, action: string): string {
+  if (isForbidden(error)) return `You don't have permission to ${action}.`
+  return errorMessage(error)
+}

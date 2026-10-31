@@ -5,3 +5,5 @@ SOURCE seed/role_access/02_resources.sql;
 SOURCE seed/role_access/03_roles.sql;
 SOURCE seed/role_access/04_role_permissions.sql;
 SOURCE seed/user/01_admin_user.sql;
+SOURCE seed/authorisation/01_authoriser_groups.sql;
+SOURCE seed/authorisation/02_authorisation_templates.sql;

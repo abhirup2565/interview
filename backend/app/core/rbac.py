@@ -18,6 +18,12 @@ class ResourceCode(StrEnum):
     RESOURCE = "RESOURCE"
     PERMISSION = "PERMISSION"
     USER_ROLE = "USER_ROLE"
+    # Approval chains. Approving a step is not an RBAC permission: it depends on
+    # being that step's authoriser or a member of its group.
+    AUTHORISER = "AUTHORISER"
+    AUTHORISER_GROUP = "AUTHORISER_GROUP"
+    AUTHORISATION_TEMPLATE = "AUTHORISATION_TEMPLATE"
+    AUTHORISATION_REQUEST = "AUTHORISATION_REQUEST"
 
 
 ADMIN_ROLE = "ADMIN"

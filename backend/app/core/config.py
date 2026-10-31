@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
 
+    # Event outbox: events are delivered to observers by a background loop.
+    OUTBOX_DISPATCH_ENABLED: bool = True
+    OUTBOX_POLL_SECONDS: float = Field(default=2, gt=0)
+    OUTBOX_MAX_ATTEMPTS: int = Field(default=10, gt=0)
+
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
 
