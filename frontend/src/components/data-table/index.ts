@@ -3,8 +3,10 @@ export {
   DataTable,
   DataTableEmptyValue,
   DUPLICATE_ACTION_ID,
+  EDIT_ACTION_ID,
   SELECT_COLUMN_ID,
 } from '@/components/data-table/DataTable'
+export { DataTableEditError } from '@/components/data-table/data-table.editing'
 export { DataTableSelectField, DataTableTextField } from '@/components/data-table/DataTableFields'
 export {
   defaultExportValue,
@@ -75,6 +77,11 @@ export type {
   DataTableExportRequest,
   DataTableDuplicateConfig,
   DataTableDuplicateEditorProps,
+  DataTableDraft,
+  DataTableEditingConfig,
+  DataTableEditorConfig,
+  DataTableEditorOption,
+  DataTableEditorType,
   DataTableFieldPath,
   DataTableCellContext,
   DataTableColumnDef,

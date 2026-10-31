@@ -16,3 +16,11 @@ export interface FieldError {
   field: string
   message: string
 }
+
+/** Audit fields the backend returns with every record. */
+export interface Audit {
+  created_by: string | null
+  created_at: string
+  modified_by: string | null
+  modified_at: string | null
+}

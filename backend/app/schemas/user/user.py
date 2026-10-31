@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.schemas import AuditOut, EmployeeId
 
@@ -12,6 +12,17 @@ class UserCreate(BaseModel):
     name: UserName
     employee_id: EmployeeId
     password: Password
+
+
+class UserUpdate(BaseModel):
+    name: UserName | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self):
+        if self.name is None and self.is_active is None:
+            raise ValueError("Provide name and/or is_active")
+        return self
 
 
 class PasswordChange(BaseModel):

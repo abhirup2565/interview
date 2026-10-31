@@ -46,6 +46,8 @@ export interface DataTableToolbarProps {
   columnsPanel?: ToolbarColumnsPanel
   /** The Export menu button, when exporting is enabled. */
   exportMenu?: ReactNode
+  /** The "Add row" button, when inline creating is enabled. */
+  addButton?: ReactNode
 }
 
 /** Checkbox list for showing/hiding columns. At least one column always stays visible. */
@@ -158,6 +160,7 @@ export function DataTableToolbar({
   onClearAll,
   columnsPanel,
   exportMenu,
+  addButton,
 }: DataTableToolbarProps) {
   const panelId = useId()
   const columnsPanelId = useId()
@@ -216,6 +219,7 @@ export function DataTableToolbar({
 
         <div className="data-table__toolbar-end">
           {exportMenu}
+          {addButton}
           {resultCount && (
             <span className="data-table__result-count" aria-live="polite">
               {hasActiveFiltering

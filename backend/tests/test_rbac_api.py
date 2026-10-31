@@ -25,7 +25,7 @@ def test_login_rejects_bad_credentials(client, admin_headers):
 
 def test_seeded_admin_can_log_in(client):
     run_seed_files("role_access", "user")
-    headers = auth(client, "EMP001", "ChangeMe@123")
+    headers = auth(client, "EMP001", "admin@123")
     assert client.get(f"{API}/roles", headers=headers).status_code == 200
 
 

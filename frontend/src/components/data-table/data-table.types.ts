@@ -291,6 +291,91 @@ export interface DataTableDuplicateConfig<TData, TDraft = Partial<TData>> {
   successMessage?: (draft: TDraft, original: TData) => string
 }
 
+// ---------- Inline editing ----------
+
+/** Values of an editing row, keyed by each editor's `field`. */
+export type DataTableDraft = Record<string, unknown>
+
+export interface DataTableEditorOption {
+  label: string
+  value: string | number | boolean
+}
+
+export type DataTableEditorType = 'text' | 'number' | 'select' | 'checkbox' | 'email' | 'password' | 'date'
+
+/**
+ * Makes a column editable in the inline editing row. The table renders the
+ * control, checks the rules below and hands parsed values to `editing.onCreate`
+ * / `editing.onUpdate`. These checks help the user; the backend must still
+ * validate everything.
+ *
+ * Parsed values: text-like types → trimmed string (password is not trimmed),
+ * number → number, select → the option's `value`, checkbox → boolean, and an
+ * empty text/number/select → null.
+ */
+export interface DataTableEditorConfig<TData> {
+  type: DataTableEditorType
+  /** Key in the draft and in the values passed to onCreate/onUpdate. Default: the column id. */
+  field?: string
+  /** Label used in messages and for screen readers. Default: the column label. */
+  label?: string
+  /** Value to start from when editing an existing row. Default: the column's value. */
+  getValue?: (row: TData) => unknown
+  /** Starting value in a new row. Default: empty (unchecked for checkboxes). */
+  defaultValue?: unknown
+  required?: boolean
+  placeholder?: string
+  /** Choices for 'select', fixed or computed (e.g. from loaded reference data). */
+  options?: ReadonlyArray<DataTableEditorOption> | ((row: TData | null) => ReadonlyArray<DataTableEditorOption>)
+  /** Number limits. */
+  min?: number
+  max?: number
+  step?: number
+  /** Text length limits. */
+  minLength?: number
+  maxLength?: number
+  /** Shown in the new row. Default true. */
+  creatable?: boolean
+  /** Editable on existing rows. Default true. False shows the normal cell while editing. */
+  editable?: boolean | ((row: TData) => boolean)
+  /** Extra check on the parsed value; return a message to block saving. */
+  validate?: (value: unknown, values: DataTableDraft, row: TData | null) => string | null | undefined
+}
+
+/**
+ * Inline editing. With `onCreate`, the toolbar gets an "Add" button that opens
+ * a blank row at the top of the table; with `onUpdate`, each row gets an
+ * "Edit" action that turns its editable cells into inputs. Enter saves,
+ * Escape cancels. One row is edited at a time.
+ *
+ * Throw (or reject) from onCreate/onUpdate to keep the row open and show the
+ * error; throw a `DataTableEditError` with `fieldErrors` to mark fields.
+ */
+export interface DataTableEditingConfig<TData> {
+  /** Save a new row. Receives the parsed values of every creatable editor. */
+  onCreate?: (values: DataTableDraft) => void | Promise<unknown>
+  /**
+   * Save an edited row. `changes` holds only fields that changed; when nothing
+   * changed the row just closes without calling this.
+   */
+  onUpdate?: (row: TData, changes: DataTableDraft, values: DataTableDraft) => void | Promise<unknown>
+  /** Allow editing only some rows (others get a disabled Edit action). */
+  canEdit?: (row: TData) => boolean
+  /** Hint on a disabled Edit action. */
+  editTooltip?: (row: TData) => string | undefined
+  /** Whole-row checks after the per-field ones. Return errors keyed by field. */
+  validate?: (values: DataTableDraft, row: TData | null) => Partial<Record<string, string>>
+  /** Toolbar button text. Default "Add row". */
+  addLabel?: string
+  /** Row action text. Default "Edit". */
+  editLabel?: string
+  /** Where the new row appears. Default 'top'. */
+  newRowPosition?: 'top' | 'bottom'
+  /** Announced after saving. Defaults: "Row added." / "Changes saved." */
+  createSuccessMessage?: (values: DataTableDraft) => string
+  updateSuccessMessage?: (row: TData, values: DataTableDraft) => string
+}
+
 // ---------- Column meta ----------
 
 /** Optional per-column settings, read through `columnDef.meta`. */
@@ -321,6 +406,8 @@ export interface DataTableColumnMeta<TData = unknown> {
   exportHeader?: string
   /** Value written to exported files. Default: the raw value (Dates as ISO text). */
   exportValue?: (context: DataTableCellContext<TData>) => ExportCell
+  /** Make the column editable inline (see `editing` on DataTable). */
+  editor?: DataTableEditorConfig<TData>
 }
 
 // ---------- Export ----------
@@ -478,6 +565,8 @@ export interface DataTableProps<TData extends RowData, TDraft extends object = P
   bulkActions?: DataTableBulkAction<TData>[]
   /** Adds a "Duplicate" item to each row's menu (before any danger actions). */
   duplicate?: DataTableDuplicateConfig<TData, TDraft>
+  /** Inline editing: add new rows and edit existing ones in place (columns opt in with `meta.editor`). */
+  editing?: DataTableEditingConfig<TData>
 
   // ----- Layout -----
 

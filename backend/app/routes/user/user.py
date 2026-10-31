@@ -10,7 +10,7 @@ from app.core.router import StandardAPIRouter
 from app.core.rbac import ActionCode, ResourceCode
 from app.routes.dependencies import require_permission
 from app.models.user.user import User
-from app.schemas.user.user import PasswordChange, UserCreate, UserNameOut, UserOut
+from app.schemas.user.user import PasswordChange, UserCreate, UserNameOut, UserOut, UserUpdate
 from app.services.user.user_service import UserService
 
 router = StandardAPIRouter(prefix="/users", tags=["Users"])
@@ -42,9 +42,10 @@ def create_user(payload: UserCreate, service: UserService = Depends(get_user_ser
 def list_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    search: str | None = Query(None, max_length=100, description="Matches name or employee ID"),
     service: UserService = Depends(get_user_service),
 ):
-    items, total = service.list_users(skip, limit)
+    items, total = service.list_users(skip, limit, search.strip() if search else None)
     return APIResult(data=items, total_records=total)
 
 
@@ -66,6 +67,25 @@ def get_user(employee_id: EmployeeIdPath, service: UserService = Depends(get_use
 )
 def get_user_name(employee_id: EmployeeIdPath, service: UserService = Depends(get_user_service)):
     return UserNameOut(employee_id=employee_id, name=service.get_name(employee_id))
+
+
+@router.patch(
+    "/{employee_id}",
+    response_model=UserOut,
+    message="User updated successfully",
+)
+def update_user(
+    employee_id: EmployeeIdPath,
+    payload: UserUpdate,
+    current_user: User = Depends(require_permission(ActionCode.UPDATE, ResourceCode.USER)),
+    service: UserService = Depends(get_user_service),
+):
+    return service.update_user(
+        employee_id,
+        name=payload.name,
+        is_active=payload.is_active,
+        acting_employee_id=current_user.employee_id,
+    )
 
 
 @router.put(

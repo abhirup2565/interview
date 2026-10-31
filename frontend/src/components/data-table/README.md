@@ -26,16 +26,17 @@ A live demo of every feature runs at **`/dev/data-table`** in development
 7. [Pagination](#pagination)
 8. [Selection, row actions and bulk actions](#selection-row-actions-and-bulk-actions)
 9. [Duplication](#duplication)
-10. [Client vs server mode](#client-vs-server-mode)
-11. [Server-side example: purchase orders + FastAPI](#server-side-example-purchase-orders--fastapi)
-12. [Layout: visibility, resizing, density](#layout-visibility-resizing-density)
-13. [Export](#export)
-14. [Saved preferences](#saved-preferences)
-15. [Theming](#theming)
-16. [Accessibility](#accessibility)
-17. [Performance and virtual scrolling](#performance-and-virtual-scrolling)
-18. [Props reference](#props-reference)
-19. [Known limitations](#known-limitations)
+10. [Inline editing: add and edit rows in place](#inline-editing-add-and-edit-rows-in-place)
+11. [Client vs server mode](#client-vs-server-mode)
+12. [Server-side example: purchase orders + FastAPI](#server-side-example-purchase-orders--fastapi)
+13. [Layout: visibility, resizing, density](#layout-visibility-resizing-density)
+14. [Export](#export)
+15. [Saved preferences](#saved-preferences)
+16. [Theming](#theming)
+17. [Accessibility](#accessibility)
+18. [Performance and virtual scrolling](#performance-and-virtual-scrolling)
+19. [Props reference](#props-reference)
+20. [Known limitations](#known-limitations)
 
 ---
 
@@ -319,6 +320,73 @@ Without `editable`, the copy is saved directly (or after
 `requiresConfirmation`). Accounting/workflow rules belong to your feature and
 backend — never copy approval history or posting state blindly.
 
+## Inline editing: add and edit rows in place
+
+Columns opt in with `meta.editor`; the table opts in with `editing`.
+
+```tsx
+const columns = helper.columns([
+  helper.accessor('employee_id', {
+    header: 'Employee ID',
+    // Set once, when creating.
+    meta: { editor: { type: 'text', required: true, maxLength: 50, editable: false } },
+  }),
+  helper.accessor('name', { header: 'Name', meta: { editor: { type: 'text', required: true } } }),
+  helper.display({
+    id: 'password',
+    header: 'Password',
+    cell: () => '••••••••',
+    meta: { editor: { type: 'password', required: true, minLength: 8, editable: false } },
+  }),
+  helper.accessor('role_name', {
+    header: 'Role',
+    // Show the name, edit the id: `field` is the key sent to the API,
+    // `getValue` reads the starting value from the row.
+    meta: { editor: { type: 'select', field: 'role_id', required: true, options: roleOptions, getValue: (row) => row.role_id } },
+  }),
+  helper.accessor('is_active', { header: 'Active', meta: { editor: { type: 'checkbox', creatable: false } } }),
+])
+
+<DataTable
+  columns={columns}
+  editing={{
+    addLabel: 'Add user',
+    onCreate: (values) => withEditErrors(() => api.createUser(values)),
+    onUpdate: (row, changes) => withEditErrors(() => api.updateUser(row.employee_id, changes)),
+    validate: (values, row) => (isTaken(values.name, row) ? { name: 'Name already used' } : {}),
+  }}
+  …
+/>
+```
+
+- **Add**: `onCreate` adds an "Add row" button to the toolbar. It opens a blank
+  row at the top (`newRowPosition: 'bottom'` for the end) with each column's
+  `defaultValue`, focusing the first input.
+- **Edit**: `onUpdate` adds an "Edit" row action. Editable cells become inputs
+  pre-filled from the row; other cells keep rendering normally. `onUpdate`
+  gets only the fields that changed (`changes`), plus all values. With no
+  changes the row just closes.
+- **Keys and buttons**: Enter saves, Escape cancels, or use ✓ / ✕ in the
+  actions column (pinned to the right edge). One row is edited at a time.
+- **Editor types**: `text`, `number`, `select`, `checkbox`, `email`, `password`
+  and `date`. Rules: `required`, `min`/`max`, `minLength`/`maxLength`, the
+  email format, a per-field `validate(value, values, row)`, then the row-level
+  `editing.validate(values, row)`. Errors show under each input, with
+  `aria-invalid`, and focus moves to the first one.
+- **Parsed values**: text is trimmed (passwords are not), numbers become
+  numbers, selects return the option's `value` (so ids stay numbers), checkboxes
+  return booleans, and empty fields become `null`.
+- **Where an editor applies**: `creatable: false` keeps a column out of the new
+  row (e.g. status); `editable: false` or `editable: (row) => …` keeps it out of
+  edit mode (e.g. ids, passwords, your own account).
+- **Server errors**: throw or reject to keep the row open with the message
+  under it. Throw `new DataTableEditError(message, { field: 'error' })` to mark
+  fields. The app's `withEditErrors` (`src/lib/api-errors.ts`) does this for
+  the backend's 422 responses, whose field names match the editors' `field`s.
+
+The browser-side checks are for convenience: the backend still validates
+everything and checks permissions.
+
 ## Client vs server mode
 
 | | `mode="client"` (default) | `mode="server"` |
@@ -555,6 +623,7 @@ that table (mixing both makes navigation confusing).
 | `enablePagination`, `pageSize`, `pageSizeOptions`, `pagination`, `onPaginationChange`, `rowCount`, `pageCount` | | `false`, `[10, 25, 50, 100]` |
 | `enableRowSelection`, `selectedRowIds`, `onSelectionChange`, `getRowLabel` | | `false` |
 | `rowActions`, `bulkActions`, `duplicate` | | |
+| `editing` | `{ onCreate, onUpdate, canEdit, validate, addLabel, … }` | |
 | `enableColumnVisibility`, `columnVisibility`, `onColumnVisibilityChange` | | `false` |
 | `enableColumnResizing` | `boolean` | `false` |
 | `enableExport`, `exportOptions` | | `false` |

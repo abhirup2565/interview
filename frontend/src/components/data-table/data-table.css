@@ -36,6 +36,7 @@
   /* Selection, actions and dialogs */
   --data-table-row-selected: var(--color-brand-50);
   --data-table-row-highlight: var(--color-emerald-50);
+  --data-table-row-editing: var(--color-amber-50);
   --data-table-danger: var(--color-red-600);
   --data-table-danger-text: var(--color-white);
   --data-table-danger-soft: var(--color-red-50);
@@ -102,6 +103,7 @@
 
   --data-table-row-selected: color-mix(in oklch, var(--color-brand-500) 22%, var(--color-slate-900));
   --data-table-row-highlight: color-mix(in oklch, var(--color-emerald-500) 16%, var(--color-slate-900));
+  --data-table-row-editing: color-mix(in oklch, var(--color-amber-500) 12%, var(--color-slate-900));
   --data-table-danger: var(--color-red-400);
   --data-table-danger-text: var(--color-slate-950);
   --data-table-danger-soft: color-mix(in oklch, var(--color-red-500) 15%, transparent);
@@ -677,6 +679,14 @@
     color: var(--data-table-accent-text);
   }
 
+  /* Keep the accent look when disabled (the plain button hover would otherwise
+     paint a light background behind white text). */
+  .data-table__button--primary:disabled,
+  .data-table__button--primary[aria-disabled='true'] {
+    background: var(--data-table-accent);
+    color: var(--data-table-accent-text);
+  }
+
   .data-table__button--primary:hover:not(:disabled) {
     background: var(--data-table-accent);
     filter: brightness(0.92);
@@ -706,6 +716,25 @@
 
   .data-table__actions-cell {
     width: 3.5rem;
+  }
+
+  /* Pinned to the right edge so row menus and Save / Cancel stay reachable
+     when a wide table (or an editing row) scrolls sideways. */
+  .data-table__cell.data-table__actions-cell,
+  .data-table__header-cell.data-table__actions-cell {
+    position: sticky;
+    right: 0;
+    box-shadow: inset 1px 0 0 var(--data-table-border);
+  }
+
+  /* Low specificity, so row hover / selected / editing colors still apply. */
+  :where(.data-table__cell).data-table__actions-cell {
+    z-index: 1;
+    background: var(--data-table-bg);
+  }
+
+  .data-table__header-cell.data-table__actions-cell {
+    z-index: 3;
   }
 
   .data-table__actions-trigger[aria-expanded='true'] {
@@ -858,6 +887,84 @@
   /* Rows a page wants to point out, e.g. a just-created duplicate. */
   .data-table__row--highlight > .data-table__cell {
     background: var(--data-table-row-highlight);
+  }
+
+  /* ----- Inline editing ----- */
+
+  .data-table__row--editing > .data-table__cell,
+  .data-table__row--editing:hover > .data-table__cell {
+    background: var(--data-table-row-editing);
+    vertical-align: top;
+  }
+
+  .data-table__editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 7rem;
+  }
+
+  .data-table__editor[data-type='checkbox'] {
+    min-width: 0;
+    padding-top: 0.5rem;
+  }
+
+  .data-table__editor[data-type='number'] {
+    min-width: 6rem;
+  }
+
+  .data-table__editor-input {
+    height: 2rem;
+  }
+
+  .data-table__editor-error {
+    color: var(--data-table-negative-text);
+    font-size: 0.75rem;
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  .data-table__edit-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+    padding-top: 0.125rem;
+  }
+
+  .data-table__edit-save {
+    color: var(--data-table-accent);
+  }
+
+  .data-table__edit-actions .data-table__icon-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .data-table__edit-spinner {
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 9999px;
+    animation: data-table-spin 0.7s linear infinite;
+  }
+
+  @keyframes data-table-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .data-table__edit-message {
+    padding: 0.5rem var(--data-table-cell-padding-x);
+    border-bottom: 1px solid var(--data-table-border);
+    background: var(--data-table-danger-soft);
+    color: var(--data-table-negative-text);
+    font-size: 0.8125rem;
+    white-space: normal;
+  }
+
+  .data-table__button--primary svg {
+    margin-right: 0.125rem;
   }
 
   /* ----- Dialog forms ----- */

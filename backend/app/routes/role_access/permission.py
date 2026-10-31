@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, Path
+from fastapi import Depends, Path, Query
 
 from app.core.router import StandardAPIRouter
 from app.core.rbac import ActionCode, ResourceCode
@@ -16,6 +16,19 @@ from app.services.role_access.role_service import RoleService
 router = StandardAPIRouter(prefix="/permissions", tags=["Permissions"])
 
 PermissionIdPath = Annotated[int, Path(gt=0)]
+
+
+@router.get(
+    "",
+    response_model=list[PermissionOut],
+    message="Permissions fetched successfully",
+    dependencies=[Depends(require_permission(ActionCode.READ, ResourceCode.PERMISSION))],
+)
+def list_all_permissions(
+    role_id: int | None = Query(None, gt=0),
+    service: RoleService = Depends(get_role_service),
+):
+    return service.list_all_permissions(role_id)
 
 
 @router.post(

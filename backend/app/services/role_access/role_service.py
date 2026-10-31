@@ -87,6 +87,13 @@ class RoleService:
 
     # ---------- Permissions ----------
 
+    def list_all_permissions(self, role_id: int | None = None) -> list[RolePermission]:
+        """Every permission, or only those of `role_id`."""
+        query = select(RolePermission).order_by(RolePermission.role_id, RolePermission.id)
+        if role_id is not None:
+            query = query.where(RolePermission.role_id == role_id)
+        return list(self.db.scalars(query))
+
     def list_permissions(self, role_id: int) -> list[RolePermission]:
         self.get_role(role_id)
         return list(
@@ -178,6 +185,40 @@ class RoleService:
                     mapping.set_audit_mixin_on_create()
                     self.db.add(mapping)
         return self.get_user_roles(employee_id)
+
+    def list_role_members(self, role_id: int | None = None) -> list[tuple[UserRoleMapping, str]]:
+        """Active assignments with the user's name, optionally for one role."""
+        query = (
+            select(UserRoleMapping, User.name)
+            .join(User, User.employee_id == UserRoleMapping.employee_id)
+            .where(UserRoleMapping.is_active.is_(True))
+            .order_by(UserRoleMapping.role_id, UserRoleMapping.employee_id)
+        )
+        if role_id is not None:
+            query = query.where(UserRoleMapping.role_id == role_id)
+        return [(mapping, name) for mapping, name in self.db.execute(query)]
+
+    def assign_role(self, employee_id: str, role_id: int) -> tuple[UserRoleMapping, str]:
+        """Give the user one more role (re-activating an old assignment if there is one)."""
+        user = self._get_user(employee_id, for_update=True)
+        self.get_role(role_id)
+        mapping = self.db.scalar(
+            select(UserRoleMapping).where(
+                UserRoleMapping.employee_id == employee_id, UserRoleMapping.role_id == role_id
+            )
+        )
+        if mapping is not None and mapping.is_active:
+            raise ConflictException(f"User {employee_id} already has this role")
+        with transaction(self.db):
+            if mapping is None:
+                mapping = UserRoleMapping(employee_id=employee_id, role_id=role_id, is_active=True)
+                mapping.set_audit_mixin_on_create()
+                self.db.add(mapping)
+            else:
+                mapping.is_active = True
+                mapping.set_audit_mixin_on_update()
+        self.db.refresh(mapping)
+        return mapping, user.name
 
     def revoke_user_role(self, employee_id: str, role_id: int) -> None:
         self._get_user(employee_id)

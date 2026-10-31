@@ -11,7 +11,7 @@ import {
   type RowSelectionState,
   type Updater,
 } from '@tanstack/react-table'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { toBadgeVariant } from '@/components/data-table/data-table.constants'
 import {
@@ -28,6 +28,17 @@ import {
   type DataTableFeatures,
 } from '@/components/data-table/data-table.features'
 import { createDuplicatePayload } from '@/components/data-table/data-table.duplicate'
+import {
+  changedValues,
+  DataTableEditError,
+  hiddenFieldErrors,
+  initialRawDraft,
+  isEditorActive,
+  parseDraft,
+  type EditorSpec,
+  type RawDraft,
+  type RawValue,
+} from '@/components/data-table/data-table.editing'
 import { defaultExportValue, downloadCsv, exportFileName, toCsv } from '@/components/data-table/data-table.export'
 import { formatCellValue, formatDisplayValue, hasContent } from '@/components/data-table/data-table.format'
 import {
@@ -58,6 +69,7 @@ import type {
 } from '@/components/data-table/data-table.types'
 import { DataTableBadge } from '@/components/data-table/DataTableBadge'
 import { DataTableBulkBar } from '@/components/data-table/DataTableBulkBar'
+import { DataTableCellEditor } from '@/components/data-table/DataTableCellEditor'
 import { DataTableCheckbox } from '@/components/data-table/DataTableCheckbox'
 import { DataTableConfirmDialog, type ConfirmRequest } from '@/components/data-table/DataTableConfirmDialog'
 import { DataTableDuplicateDialog, type DuplicateRequest } from '@/components/data-table/DataTableDuplicateDialog'
@@ -238,6 +250,51 @@ function ChevronDown() {
 export const SELECT_COLUMN_ID = '__select'
 export const ACTIONS_COLUMN_ID = '__actions'
 export const DUPLICATE_ACTION_ID = '__duplicate'
+export const EDIT_ACTION_ID = '__edit'
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" width="16" height="16" aria-hidden="true">
+      <path d="M13.5 3.5a2.1 2.1 0 0 1 3 3L7 16l-4 1 1-4Z" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true">
+      <path d="m4.5 10.5 3.5 3.5 7.5-8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16" aria-hidden="true">
+      <path d="m5.5 5.5 9 9m0-9-9 9" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14" aria-hidden="true">
+      <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** The row being edited inline: `row` is null for a new row. */
+interface EditSession<TData> {
+  key: number
+  row: TData | null
+  rowId: string | null
+  raw: RawDraft
+  errors: Partial<Record<string, string>>
+  formError: string | null
+  saving: boolean
+  returnFocus: HTMLElement | null
+}
 
 function CopyIcon() {
   return (
@@ -347,6 +404,7 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
   rowActions: rowActionsProp,
   bulkActions,
   duplicate,
+  editing,
   enableColumnVisibility = false,
   columnVisibility: columnVisibilityProp,
   onColumnVisibilityChange,
@@ -430,8 +488,31 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
 
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
   const duplicateEnabled = Boolean(duplicate) && duplicate?.enabled !== false
+
+  // ----- Inline editing state (one row at a time) -----
+
+  const [editSession, setEditSession] = useState<EditSession<TData> | null>(null)
+  const isEditing = editSession !== null
+  const canCreate = Boolean(editing?.onCreate)
+  const canUpdate = Boolean(editing?.onUpdate)
+  const editLabel = editing?.editLabel
+  const canEditRow = editing?.canEdit
+  const editTooltip = editing?.editTooltip
+
   const rowActions = useMemo(() => {
-    if (!duplicateEnabled || !duplicate) return rowActionsProp
+    let list = rowActionsProp
+    if (canUpdate) {
+      const editAction: DataTableRowAction<TData> = {
+        id: EDIT_ACTION_ID,
+        label: editLabel ?? 'Edit',
+        icon: <PencilIcon />,
+        tooltip: editTooltip,
+        disabled: (row) => isEditing || (canEditRow ? !canEditRow(row) : false),
+        onClick: () => {}, // handled by startEdit (needs the menu trigger for focus)
+      }
+      list = [editAction, ...(list ?? [])]
+    }
+    if (!duplicateEnabled || !duplicate) return list
     const action: DataTableRowAction<TData> = {
       id: DUPLICATE_ACTION_ID,
       label: duplicate.label ?? 'Duplicate',
@@ -442,11 +523,11 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
       disabled: (row) => (duplicate.disabled?.(row) ?? false) || (duplicatingId !== null && getRowId(row, 0) === duplicatingId),
       onClick: () => {}, // handled by startDuplicate (needs the menu trigger for focus)
     }
-    const list = [...(rowActionsProp ?? [])]
+    list = [...(list ?? [])]
     const firstDanger = list.findIndex((item) => item.variant === 'danger')
     list.splice(firstDanger === -1 ? list.length : firstDanger, 0, action)
     return list
-  }, [duplicate, duplicateEnabled, duplicatingId, getRowId, rowActionsProp])
+  }, [canEditRow, canUpdate, duplicate, duplicateEnabled, duplicatingId, editLabel, editTooltip, getRowId, isEditing, rowActionsProp])
 
   // ----- Selection (stored as row ids, so it survives paging and filtering) -----
 
@@ -505,8 +586,10 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
   // ----- Built-in columns: checkbox first, actions last -----
 
   const hasRowActions = (rowActions?.length ?? 0) > 0
+  // The editing row puts its Save / Cancel buttons in the actions column.
+  const hasActionsColumn = hasRowActions || canCreate
   const allColumns = useMemo(() => {
-    if (!selectionEnabled && !hasRowActions) return columns
+    if (!selectionEnabled && !hasActionsColumn) return columns
     const helper = createDataTableColumnHelper<TData>()
     const list: DataTableColumnDef<TData>[] = []
     if (selectionEnabled) {
@@ -542,21 +625,21 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
       )
     }
     list.push(...columns)
-    if (hasRowActions) {
+    if (hasActionsColumn) {
       list.push(
         helper.display({
           id: ACTIONS_COLUMN_ID,
-          size: 56,
+          size: canCreate || canUpdate ? 88 : 56,
           enableHiding: false,
           enableResizing: false,
           header: () => <span className="data-table__sr-only">Actions</span>,
-          cell: ({ row }) => <DataTableRowActions row={row.original} rowId={row.id} />,
+          cell: ({ row }) => (hasRowActions ? <DataTableRowActions row={row.original} rowId={row.id} /> : null),
           meta: { align: 'right', headerClassName: 'data-table__actions-cell', cellClassName: 'data-table__actions-cell' },
         }),
       )
     }
     return list
-  }, [columns, selectionEnabled, hasRowActions])
+  }, [columns, selectionEnabled, hasActionsColumn, hasRowActions, canCreate, canUpdate])
 
   const defaultColumn = useMemo(
     () => ({
@@ -745,6 +828,10 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
       startDuplicate(row, trigger)
       return
     }
+    if (action.id === EDIT_ACTION_ID) {
+      startEdit(row, trigger)
+      return
+    }
     const run = () => action.onClick(row)
     if (action.requiresConfirmation) {
       const danger = action.variant === 'danger'
@@ -835,6 +922,219 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
       )
       .finally(() => setDuplicatingId(null))
   }
+
+  // ----- Inline editing workflow -----
+
+  const editIdPrefix = useId()
+  const editorSpecs: EditorSpec<TData>[] = leafColumns.flatMap((column) => {
+    const editor = column.columnDef.meta?.editor
+    if (!editor) return []
+    return [
+      {
+        columnId: column.id,
+        field: editor.field ?? column.id,
+        label: editor.label ?? columnLabel(column),
+        editor,
+        visible: column.getIsVisible(),
+        getColumnValue: (row: TData) => (column.accessorFn ? column.accessorFn(row, 0) : undefined),
+      },
+    ]
+  })
+  const specByColumn = new Map(editorSpecs.map((spec) => [spec.columnId, spec]))
+
+  const focusLater = (find: () => HTMLElement | null | undefined) => {
+    setTimeout(() => {
+      const element = find()
+      if (element?.isConnected) element.focus()
+    }, 0)
+  }
+
+  const openEditor = (row: TData | null, trigger: HTMLElement | null) => {
+    if (editSession) return
+    setEditSession({
+      key: Date.now(),
+      row,
+      rowId: row === null ? null : getRowId(row, 0),
+      raw: initialRawDraft(editorSpecs, row),
+      errors: {},
+      formError: null,
+      saving: false,
+      returnFocus: trigger,
+    })
+  }
+  const startCreate = (trigger: HTMLElement | null) => openEditor(null, trigger)
+  function startEdit(row: TData, trigger: HTMLElement | null) {
+    openEditor(row, trigger)
+  }
+
+  const closeEditor = (session: EditSession<TData>) => {
+    setEditSession(null)
+    // Back to what opened the editor: the Add button, or the row's menu button
+    // (re-created when the row leaves edit mode, so look it up again). Else the table.
+    focusLater(() => {
+      if (session.returnFocus?.isConnected) return session.returnFocus
+      const rowTrigger =
+        session.rowId !== null
+          ? rootElement?.querySelector<HTMLElement>(
+              `[data-row-id="${CSS.escape(session.rowId)}"] .data-table__actions-trigger`,
+            )
+          : null
+      return rowTrigger ?? rootElement?.querySelector<HTMLElement>('.data-table__scroll')
+    })
+  }
+
+  const setEditValue = (field: string, value: RawValue) =>
+    setEditSession((current) =>
+      current ? { ...current, raw: { ...current.raw, [field]: value }, errors: { ...current.errors, [field]: undefined } } : current,
+    )
+
+  const focusFirstInvalid = () =>
+    focusLater(() => rootElement?.querySelector<HTMLElement>('.data-table__row--editing [aria-invalid="true"]'))
+
+  const saveEdit = async () => {
+    const session = editSession
+    if (!session || session.saving || !editing) return
+    const { values, errors } = parseDraft(editorSpecs, session.raw, session.row, editing.validate)
+
+    if (Object.values(errors).some(Boolean)) {
+      const hidden = hiddenFieldErrors(editorSpecs, errors)
+      setEditSession({
+        ...session,
+        errors,
+        formError:
+          hidden.length > 0 ? `Fix the highlighted fields. In hidden columns: ${hidden.join('; ')}` : 'Fix the highlighted fields.',
+      })
+      focusFirstInvalid()
+      return
+    }
+
+    let run: () => void | Promise<unknown>
+    let successText: string
+    const editedRow = session.row
+    if (editedRow === null) {
+      const onCreate = editing.onCreate
+      if (!onCreate) return
+      run = () => onCreate(values)
+      successText = editing.createSuccessMessage?.(values) ?? 'Row added.'
+    } else {
+      const onUpdate = editing.onUpdate
+      if (!onUpdate) return
+      const before = parseDraft(editorSpecs, initialRawDraft(editorSpecs, editedRow), editedRow).values
+      const changes = changedValues(before, values)
+      if (Object.keys(changes).length === 0) {
+        closeEditor(session) // nothing changed: nothing to save
+        return
+      }
+      run = () => onUpdate(editedRow, changes, values)
+      successText = editing.updateSuccessMessage?.(editedRow, values) ?? 'Changes saved.'
+    }
+
+    setEditSession({ ...session, errors: {}, formError: null, saving: true })
+    try {
+      await run()
+      closeEditor(session)
+      setNotice({ tone: 'success', text: successText })
+    } catch (caught) {
+      const fieldErrors = caught instanceof DataTableEditError ? caught.fieldErrors : {}
+      setEditSession((current) =>
+        current?.key === session.key ? { ...current, saving: false, errors: fieldErrors, formError: errorText(caught) } : current,
+      )
+      if (Object.values(fieldErrors).some(Boolean)) focusFirstInvalid()
+    }
+  }
+
+  const cancelEdit = () => {
+    if (editSession && !editSession.saving) closeEditor(editSession)
+  }
+
+  const firstEditorField = editSession
+    ? visibleColumns
+        .map((column) => specByColumn.get(column.id))
+        .find((spec) => spec !== undefined && isEditorActive(spec, editSession.row))?.field
+    : undefined
+
+  /** The control for an editable cell of the editing row, or null if the column isn't edited there. */
+  const renderEditorCell = (columnId: string, session: EditSession<TData>) => {
+    const spec = specByColumn.get(columnId)
+    if (!spec || !isEditorActive(spec, session.row)) return null
+    return (
+      <DataTableCellEditor
+        spec={spec}
+        row={session.row}
+        value={session.raw[spec.field] ?? ''}
+        error={session.errors[spec.field]}
+        saving={session.saving}
+        autoFocus={spec.field === firstEditorField}
+        id={`${editIdPrefix}-${session.key}-${spec.field}`}
+        onChange={(value) => setEditValue(spec.field, value)}
+        onSave={() => void saveEdit()}
+        onCancel={cancelEdit}
+      />
+    )
+  }
+
+  const renderEditActions = (session: EditSession<TData>) => {
+    const name = session.row === null ? 'new row' : rowLabelOf(session.row)
+    return (
+      <div className="data-table__edit-actions">
+        <button
+          type="button"
+          className="data-table__icon-button data-table__edit-save"
+          aria-label={`Save ${name}`}
+          title="Save (Enter)"
+          aria-busy={session.saving || undefined}
+          disabled={session.saving}
+          onClick={() => void saveEdit()}
+        >
+          {session.saving ? <span className="data-table__edit-spinner" aria-hidden="true" /> : <CheckIcon />}
+        </button>
+        <button
+          type="button"
+          className="data-table__icon-button"
+          aria-label={`Cancel editing ${name}`}
+          title="Cancel (Esc)"
+          disabled={session.saving}
+          onClick={cancelEdit}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    )
+  }
+
+  /** Message under the editing row (validation summary or save error). */
+  const renderEditMessage = (session: EditSession<TData>) =>
+    session.formError ? (
+      <tr className="data-table__edit-message-row">
+        <td colSpan={columnCount} className="data-table__edit-message" role="alert">
+          {session.formError}
+        </td>
+      </tr>
+    ) : null
+
+  const isCreatingRow = editSession !== null && editSession.row === null
+  const newRow =
+    editSession && editSession.row === null ? (
+      <>
+        <tr className="data-table__row data-table__row--editing" data-new-row="true">
+          {visibleColumns.map((column) => (
+            <td
+              key={column.id}
+              style={columnStyle(column)}
+              className={cn(
+                'data-table__cell',
+                alignClass(column.columnDef.meta),
+                column.id === ACTIONS_COLUMN_ID && 'data-table__actions-cell',
+              )}
+            >
+              {column.id === ACTIONS_COLUMN_ID ? renderEditActions(editSession) : renderEditorCell(column.id, editSession)}
+            </td>
+          ))}
+        </tr>
+        {renderEditMessage(editSession)}
+      </>
+    ) : null
+  const editingRowId = editSession && editSession.row !== null ? editSession.rowId : null
 
   const currentSelection = (): DataTableSelection<TData> => ({ ids: selectedIds, rows: resolveSelectedRows(selectedIds) })
 
@@ -1008,7 +1308,7 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
     setGlobalFilter('')
     setColumnFilters([])
   }
-  const showToolbar = enableGlobalSearch || toolbarFilters.length > 0 || enableColumnVisibility || enableExport
+  const showToolbar = enableGlobalSearch || toolbarFilters.length > 0 || enableColumnVisibility || enableExport || canCreate
 
   const scrollStyle =
     maxHeight !== undefined
@@ -1088,6 +1388,19 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
           onClearFilters={() => setColumnFilters([])}
           onClearAll={clearAll}
           columnsPanel={columnsPanel}
+          addButton={
+            canCreate ? (
+              <button
+                type="button"
+                className="data-table__button data-table__button--primary"
+                disabled={isEditing}
+                title={isEditing ? 'Save or cancel the row being edited first' : undefined}
+                onClick={(event) => startCreate(event.currentTarget)}
+              >
+                <PlusIcon /> {editing?.addLabel ?? 'Add row'}
+              </button>
+            ) : undefined
+          }
           exportMenu={
             enableExport ? (
               <DataTableMenu
@@ -1209,7 +1522,9 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
                 </tr>
               )}
 
-              {showEmpty && (
+              {editing?.newRowPosition !== 'bottom' && newRow}
+
+              {showEmpty && !isCreatingRow && (
                 <tr>
                   <td colSpan={columnCount} className="data-table__empty">
                     {emptyMessage}
@@ -1217,7 +1532,7 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
                 </tr>
               )}
 
-              {hasNoResults && (
+              {hasNoResults && !isCreatingRow && (
                 <tr>
                   <td colSpan={columnCount} className="data-table__empty">
                     <p>{noResultsMessage}</p>
@@ -1230,47 +1545,59 @@ export function DataTable<TData extends RowData, TDraft extends object = Partial
                 </tr>
               )}
 
-              {rows.map((row) => (
-                <tr
-                  key={row.id}
-                  data-row-id={row.id}
-                  data-selected={row.getIsSelected() || undefined}
-                  className={cn(
-                    'data-table__row',
-                    onRowClick && 'data-table__row--clickable',
-                    row.getIsSelected() && 'data-table__row--selected',
-                    getRowClassName?.(row.original),
-                  )}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={
-                    onRowClick
-                      ? (event) => {
-                          if (!isInteractiveTarget(event)) onRowClick(row.original)
-                        }
-                      : undefined
-                  }
-                  onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row.original) : undefined}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const meta = cell.column.columnDef.meta
-                    const context = { value: cell.getValue(), row: row.original }
-                    return (
-                      <td
-                        key={cell.id}
-                        style={columnStyle(cell.column)}
-                        className={cn(
-                          'data-table__cell',
-                          meta?.wrap ? 'data-table__cell--wrap' : undefined,
-                          alignClass(meta),
-                          resolveCellClassName(meta, context),
-                        )}
-                      >
-                        {renderCell(cell, context)}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const session = editSession && row.id === editingRowId ? editSession : null
+                const clickable = Boolean(onRowClick) && !session
+                return (
+                  <Fragment key={row.id}>
+                    <tr
+                      data-row-id={row.id}
+                      data-selected={row.getIsSelected() || undefined}
+                      className={cn(
+                        'data-table__row',
+                        clickable && 'data-table__row--clickable',
+                        row.getIsSelected() && 'data-table__row--selected',
+                        session && 'data-table__row--editing',
+                        getRowClassName?.(row.original),
+                      )}
+                      tabIndex={clickable ? 0 : undefined}
+                      onClick={
+                        clickable
+                          ? (event) => {
+                              if (!isInteractiveTarget(event)) onRowClick?.(row.original)
+                            }
+                          : undefined
+                      }
+                      onKeyDown={clickable ? (event) => handleRowKeyDown(event, row.original) : undefined}
+                    >
+                      {row.getVisibleCells().map((cell) => {
+                        const meta = cell.column.columnDef.meta
+                        const context = { value: cell.getValue(), row: row.original }
+                        const editorCell = session ? renderEditorCell(cell.column.id, session) : null
+                        return (
+                          <td
+                            key={cell.id}
+                            style={columnStyle(cell.column)}
+                            className={cn(
+                              'data-table__cell',
+                              meta?.wrap ? 'data-table__cell--wrap' : undefined,
+                              alignClass(meta),
+                              !editorCell && resolveCellClassName(meta, context),
+                            )}
+                          >
+                            {session && cell.column.id === ACTIONS_COLUMN_ID
+                              ? renderEditActions(session)
+                              : (editorCell ?? renderCell(cell, context))}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                    {session && renderEditMessage(session)}
+                  </Fragment>
+                )
+              })}
+
+              {editing?.newRowPosition === 'bottom' && newRow}
             </tbody>
           </table>
         </div>
