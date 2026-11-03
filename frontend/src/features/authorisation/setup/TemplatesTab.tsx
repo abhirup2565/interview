@@ -21,7 +21,7 @@ import {
   useUpdateStep,
   useUpdateTemplate,
 } from '@/features/authorisation/hooks'
-import { TrashIcon } from '@/features/role-access/components'
+import { DownIcon, TrashIcon, UpIcon } from '@/features/role-access/components'
 import { DataTableEditError } from '@/components/data-table'
 import { friendlyError, isForbidden, withEditErrors } from '@/lib/api-errors'
 import type { AuthorisationTemplate, TemplateStep } from '@/services/api/authorisation'
@@ -92,22 +92,6 @@ function targetFrom(value: unknown) {
   const target = decodeTarget(value)
   if (!target) throw new DataTableEditError('Choose a group or person.', { target: 'Choose a group or person' })
   return target
-}
-
-function UpIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16" aria-hidden="true">
-      <path d="m5 12 5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function DownIcon() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16" aria-hidden="true">
-      <path d="m5 8 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
 }
 
 function TemplateSteps({ template }: { template: AuthorisationTemplate }) {

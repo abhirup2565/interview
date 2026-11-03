@@ -8,6 +8,11 @@ import { ApprovalSetupPage } from '@/features/authorisation/pages/ApprovalSetupP
 import { ApprovalsPage } from '@/features/authorisation/pages/ApprovalsPage'
 import { RequestDetailPage } from '@/features/authorisation/pages/RequestDetailPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
+import { JobDetailPage } from '@/features/jobs/pages/JobDetailPage'
+import { JobsPage } from '@/features/jobs/pages/JobsPage'
+import { NewJobPage } from '@/features/jobs/pages/NewJobPage'
+import { QuestionBankPage } from '@/features/question-bank/pages/QuestionBankPage'
+import { ResumeCriteriaPage } from '@/features/resume-criteria/pages/ResumeCriteriaPage'
 import { RoleAssignmentPage } from '@/features/role-access/pages/RoleAssignmentPage'
 import { UsersPage } from '@/features/users/pages/UsersPage'
 
@@ -27,6 +32,11 @@ export const router = createBrowserRouter([
       { path: '/approvals', element: <ApprovalsPage /> },
       { path: '/approvals/:requestId', element: <RequestDetailPage /> },
       { path: '/approval-setup', element: <ApprovalSetupPage /> },
+      { path: '/jobs', element: <JobsPage /> },
+      { path: '/jobs/new', element: <NewJobPage /> },
+      { path: '/jobs/:jobId', element: <JobDetailPage /> },
+      { path: '/question-bank', element: <QuestionBankPage /> },
+      { path: '/resume-criteria', element: <ResumeCriteriaPage /> },
     ],
   },
   // Development-only component demo. Not included in production builds.

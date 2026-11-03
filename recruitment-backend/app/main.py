@@ -1,0 +1,73 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app.core.auth_middleware import AuthMiddleware
+from app.core.body_limit import BodySizeLimitMiddleware
+from app.core.config import settings
+from app.core.database import Base, engine, ensure_database_exists
+from app.core.exceptions import register_exception_handlers
+from app.core.logging_config import setup_logging
+from app.core.request_logging import REQUEST_ID_HEADER, RequestLogMiddleware
+from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
+from app.routes import api_router
+from app.services.job import job_approval_observer
+
+setup_logging()  # first, so everything after this logs in the same format
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        ensure_database_exists()
+        Base.metadata.create_all(bind=engine)
+        logger.info("Database tables are ready")
+    except Exception as exc:  # keep the API up even if MySQL is down
+        logger.error("Could not connect to the database: %s", exc)
+
+    # Deliver outbox events (e.g. approval requests) to observers in the background.
+    # A notification-service forwarder will be subscribed here later.
+    outbox_dispatcher.subscribe(logging_observer)  # no-op if already subscribed
+    # Moves a job to APPROVED (or back to DRAFT) when its approval request finishes.
+    outbox_dispatcher.subscribe(job_approval_observer)
+    dispatch_task = None
+    if settings.OUTBOX_DISPATCH_ENABLED:
+        dispatch_task = asyncio.create_task(run_dispatch_loop(outbox_dispatcher, settings.OUTBOX_POLL_SECONDS))
+
+    yield
+
+    if dispatch_task is not None:
+        dispatch_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await dispatch_task
+    engine.dispose()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title=settings.APP_NAME, debug=settings.DEBUG, lifespan=lifespan)
+
+    # Added first so CORS (added last) is the outermost layer and answers preflights.
+    app.add_middleware(AuthMiddleware)
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.MAX_REQUEST_BYTES)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=[REQUEST_ID_HEADER],  # lets the browser read the request id
+    )
+    # Added last, so it's the outermost layer: it times and logs everything, CORS included.
+    app.add_middleware(RequestLogMiddleware)
+
+    register_exception_handlers(app)
+    app.include_router(api_router, prefix=settings.API_PREFIX)
+    return app
+
+
+app = create_app()

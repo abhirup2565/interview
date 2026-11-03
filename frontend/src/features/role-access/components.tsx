@@ -6,6 +6,22 @@ export function TrashIcon() {
   )
 }
 
+export function UpIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16" aria-hidden="true">
+      <path d="m5 12 5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function DownIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" width="16" height="16" aria-hidden="true">
+      <path d="m5 8 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 /** Note shown above a table that can't be changed here. */
 export function ReadOnlyNote({ children }: { children: string }) {
   return <p className="mb-3 text-sm text-slate-500">{children}</p>
