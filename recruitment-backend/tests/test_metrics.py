@@ -54,3 +54,9 @@ def test_job_status_changes_and_outbox_deliveries_are_counted(world):  # noqa: F
     assert sample("job_status_changes_total", from_status="NEW", to_status="DRAFT") == created + 1
     assert sample("job_status_changes_total", from_status="DRAFT", to_status="PENDING_APPROVAL") == submitted + 1
     assert sample("outbox_deliveries_total", outcome="delivered") > delivered
+
+
+def test_known_series_exist_from_the_start():
+    # Present (at 0 or more) before anything happens, so rate()/increase() see the first event.
+    assert REGISTRY.get_sample_value("job_status_changes_total", {"from_status": "APPROVED", "to_status": "PUBLISHED"}) is not None
+    assert REGISTRY.get_sample_value("outbox_deliveries_total", {"outcome": "failed"}) is not None

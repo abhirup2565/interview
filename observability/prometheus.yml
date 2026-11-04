@@ -16,6 +16,11 @@ scrape_configs:
         labels:
           service: recruitment-backend   # added to every series from this target
 
+  # The OTel Collector's own metrics: records received, sent and failed per pipeline.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+
   # Prometheus' own metrics (how many series it stores, how long scrapes take, ...).
   - job_name: prometheus
     static_configs:

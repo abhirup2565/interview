@@ -1,0 +1,13 @@
+# Tells Grafana to load every dashboard JSON file from a folder on start-up,
+# and to re-check the folder every 30 s, so edits to the files show up without a restart.
+apiVersion: 1
+
+providers:
+  - name: recruitment
+    folder: Recruitment          # the folder they appear in, in Grafana
+    type: file
+    disableDeletion: true        # can't be deleted in the UI (the file is the source of truth)
+    allowUiUpdates: true         # you may edit in the UI to experiment; copy the JSON back to keep it
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

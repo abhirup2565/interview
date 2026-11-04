@@ -1,0 +1,23 @@
+# Data sources Grafana creates on start-up ("provisioning"): the same every time,
+# kept in git, no clicking. Grafana only *reads* these; it stores no metrics itself.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus            # fixed id, so dashboards can refer to it
+    type: prometheus
+    access: proxy              # Grafana's server makes the queries (the browser never talks to Prometheus)
+    url: http://prometheus:9090  # service name on the Docker network
+    isDefault: true
+    editable: false            # change it here, not in the UI
+    jsonData:
+      timeInterval: 15s        # = Prometheus' scrape_interval; used for $__rate_interval
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000           # most lines one query returns

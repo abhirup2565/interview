@@ -1,0 +1,52 @@
+# Loki: stores log lines and answers LogQL queries (from Grafana).
+# A single process with everything on local disk: fine for one machine, not for production.
+#
+# How Loki keeps logs cheap: it indexes only a few *labels* (e.g. service_name), not the text.
+# Each label combination is a "stream"; its lines are compressed into chunks. A query first
+# picks streams by label, then scans just those lines. So labels must have few values,
+# exactly like Prometheus labels.
+
+auth_enabled: false            # one tenant; no X-Scope-OrgID header needed
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1        # one copy (there is only one Loki)
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:                # chunks and index on the loki-data volume
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb              # the index format
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h            # one index file per day
+
+limits_config:
+  retention_period: 168h       # keep 7 days (the compactor deletes older data)
+  allow_structured_metadata: true   # OTLP log attributes (request_id, employee_id…) are kept
+                                    # next to each line, searchable without being labels
+  volume_enabled: true         # needed by Grafana's Logs Drilldown
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+pattern_ingester:
+  enabled: true                # finds common line patterns (Logs Drilldown → Patterns)
+
+analytics:
+  reporting_enabled: false

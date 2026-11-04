@@ -65,6 +65,30 @@ OUTBOX_DELIVERIES = Counter(
     ["outcome"],
 )
 
+# A labelled series only exists after its first .inc(), so Prometheus would first see it
+# already at 1 and rate()/increase() would miss that first event. Creating the known
+# label combinations up front makes them start at 0.
+JOB_TRANSITIONS = (
+    ("NEW", "DRAFT"),
+    ("DRAFT", "PENDING_APPROVAL"),
+    ("DRAFT", "CANCELLED"),
+    ("PENDING_APPROVAL", "APPROVED"),
+    ("PENDING_APPROVAL", "DRAFT"),  # rejected or withdrawn
+    ("PENDING_APPROVAL", "CANCELLED"),
+    ("APPROVED", "PUBLISHED"),
+    ("APPROVED", "CANCELLED"),
+    ("PUBLISHED", "ON_HOLD"),
+    ("PUBLISHED", "CANCELLED"),
+    ("PUBLISHED", "ARCHIVED"),
+    ("ON_HOLD", "PUBLISHED"),
+    ("ON_HOLD", "CANCELLED"),
+    ("ON_HOLD", "ARCHIVED"),
+)
+for _from, _to in JOB_TRANSITIONS:
+    JOB_STATUS_CHANGES.labels(_from, _to)
+for _outcome in ("delivered", "retry", "failed"):
+    OUTBOX_DELIVERIES.labels(_outcome)
+
 
 def route_template(scope: Scope) -> str:
     """The matched route's template, set by Starlette's router once a route matches, e.g.

@@ -1,6 +1,10 @@
-# Everything that runs in Docker, started together with:  docker compose up --build
-# Step 2 has only the backend; Prometheus, Grafana, Loki, Tempo and the OTel Collector
-# join in the next steps.
+# Everything that runs in Docker, started together with:  docker compose up -d --build
+#
+#   backend ──logs (OTLP)──▶ otel-collector ──▶ loki ─┐
+#      ▲                                               ├──▶ grafana
+#      └──── /metrics ◀── prometheus ─────────────────┘
+#
+# Tempo (traces) joins in step 6.
 #
 # ${NAME} values come from the .env file next to this one (not committed; copy .env.example).
 
@@ -16,6 +20,9 @@ services:
       # container itself; host.docker.internal is your machine.
       DATABASE_URL: ${BACKEND_DATABASE_URL:?set BACKEND_DATABASE_URL in .env}
       LOG_FORMAT: json
+      OTEL_ENABLED: "true"                               # also send logs to the collector
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      ENVIRONMENT: docker
     extra_hosts:
       - "host.docker.internal:host-gateway"  # Docker Desktop has it already; this adds it on Linux
     ports:
@@ -23,6 +30,32 @@ services:
     volumes:
       # JD files are saved on your disk, so they survive the container being rebuilt.
       - ./recruitment-backend/storage:/app/storage
+    networks: [observability]
+    depends_on: [otel-collector]
+    restart: unless-stopped
+
+  # Step 5: receives logs (and in step 6 traces) over OTLP and forwards them to storage.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP over gRPC  } published so an app running outside Docker
+      - "4318:4318"   # OTLP over HTTP  } (e.g. uvicorn locally) can send here too
+    networks: [observability]
+    depends_on: [loki]
+    restart: unless-stopped
+
+  # Step 5: stores logs; Grafana queries it with LogQL. API: http://localhost:3100
+  loki:
+    image: grafana/loki:3.5.1
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
     networks: [observability]
     restart: unless-stopped
 
@@ -44,12 +77,37 @@ services:
     depends_on: [backend]
     restart: unless-stopped
 
+  # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.
+  # UI: http://localhost:3000 – view without signing in; sign in as "admin" to edit.
+  grafana:
+    image: grafana/grafana:12.0.2
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # local learning setup: anyone may view...
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer         # ...but not change anything
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/recruitment-backend.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro  # data sources + dashboard loader
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro  # the dashboard JSON files
+      - grafana-data:/var/lib/grafana                                      # users, settings, UI edits
+    ports:
+      - "3000:3000"
+    networks: [observability]
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+
 volumes:
   # Named volumes: Docker keeps these on its own disk. They survive `docker compose down`
   # (only `docker compose down -v` deletes them).
   prometheus-data:
+  grafana-data:
+  loki-data:
 
 networks:
   # A private network for these containers: they reach each other by service name
-  # (later Prometheus will read http://backend:8000/metrics).
+  # (e.g. Prometheus reads http://backend:8000/metrics).
   observability:

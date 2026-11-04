@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_FORMAT: Literal["json", "text"] = "json"
 
+    # OpenTelemetry: also send logs (later traces) to an OTel Collector over OTLP/HTTP.
+    # Off by default (tests, local runs); docker-compose.yml turns it on.
+    OTEL_ENABLED: bool = False
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://localhost:4318"
+    ENVIRONMENT: str = "development"
+
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
 

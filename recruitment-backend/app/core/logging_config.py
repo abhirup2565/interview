@@ -37,7 +37,7 @@ _STANDARD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None)))
 _CONTEXT_FIELDS = ("request_id", "employee_id")
 
 # Libraries that are too chatty at INFO.
-_QUIET_LOGGERS = ("multipart", "watchfiles", "httpx", "httpcore")
+_QUIET_LOGGERS = ("multipart", "watchfiles", "httpx", "httpcore", "urllib3", "requests")  # the last two: the OTLP exporter's HTTP calls
 
 
 class RequestContextFilter(logging.Filter):

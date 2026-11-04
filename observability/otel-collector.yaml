@@ -1,0 +1,52 @@
+# OpenTelemetry Collector: receives telemetry from the services, processes it and sends it
+# to the right storage. Every pipeline is: receivers → processors → exporters.
+#
+#   backend ──OTLP/HTTP :4318──▶ [otlp receiver] → [memory_limiter → batch] → [otlphttp/loki] ──▶ Loki
+#                                                                           → [debug]        ──▶ collector's own stdout
+#
+# Services only know "send OTLP to the collector". Where the data ends up (Loki today,
+# something else tomorrow) is decided here, without changing any service.
+
+receivers:
+  otlp:                         # OTLP = OpenTelemetry's standard wire format
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318  # the backend uses this one (POST /v1/logs)
+
+processors:
+  memory_limiter:               # first: refuses data instead of running out of memory
+    check_interval: 1s
+    limit_mib: 256
+  batch:                        # groups records into fewer, larger requests to Loki
+    send_batch_size: 512
+    timeout: 2s
+
+exporters:
+  otlphttp/loki:                # Loki 3 accepts OTLP directly at /otlp
+    endpoint: http://loki:3100/otlp
+  debug:                        # prints a one-line summary of each batch: handy while learning
+    verbosity: basic
+
+extensions:
+  health_check:                 # GET :13133 answers when the collector is running
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki, debug]
+  telemetry:
+    logs:
+      level: info
+    metrics:                    # the collector's own metrics (records received, sent, failed),
+      readers:                  # read by Prometheus from :8888
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

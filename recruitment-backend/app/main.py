@@ -14,11 +14,13 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import setup_logging
 from app.core.metrics import METRICS_PATH, metrics_endpoint, register_collectors
 from app.core.request_logging import REQUEST_ID_HEADER, RequestLogMiddleware
+from app.core.telemetry import setup_telemetry, shutdown_telemetry
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.routes import api_router
 from app.services.job import job_approval_observer
 
 setup_logging()  # first, so everything after this logs in the same format
+setup_telemetry()  # then also send the logs to the OTel Collector (if OTEL_ENABLED)
 logger = logging.getLogger(__name__)
 
 
@@ -47,6 +49,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await dispatch_task
     engine.dispose()
+    shutdown_telemetry()  # send the last batch of logs
 
 
 def create_app() -> FastAPI:
