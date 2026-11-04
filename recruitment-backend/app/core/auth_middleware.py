@@ -35,6 +35,7 @@ PUBLIC_PATHS: frozenset[str] = frozenset(
         "/docs/oauth2-redirect",
         "/redoc",
         "/openapi.json",
+        "/metrics",  # read by Prometheus; never routed by the API gateway
     }
 )
 

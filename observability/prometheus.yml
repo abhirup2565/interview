@@ -1,0 +1,22 @@
+# Prometheus configuration: what to read (scrape), and how often.
+# Prometheus *pulls*: every scrape_interval it sends GET /metrics to each target and
+# stores every number it gets back, with the time it read it.
+
+global:
+  scrape_interval: 15s      # how often each target is read
+  evaluation_interval: 15s  # how often rules (alerts, later) are checked
+
+scrape_configs:
+  # The recruitment backend. "backend" is its service name in docker-compose.yml;
+  # Docker's network turns it into the container's address.
+  - job_name: recruitment-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]
+        labels:
+          service: recruitment-backend   # added to every series from this target
+
+  # Prometheus' own metrics (how many series it stores, how long scrapes take, ...).
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

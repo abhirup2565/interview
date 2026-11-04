@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.database import Base, engine, ensure_database_exists
 from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import setup_logging
+from app.core.metrics import METRICS_PATH, metrics_endpoint, register_collectors
 from app.core.request_logging import REQUEST_ID_HEADER, RequestLogMiddleware
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.routes import api_router
@@ -66,6 +67,9 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestLogMiddleware)
 
     register_exception_handlers(app)
+    # Prometheus reads this; it's left out of the API docs and needs no token.
+    register_collectors()
+    app.add_route(METRICS_PATH, metrics_endpoint, methods=["GET"], include_in_schema=False)
     app.include_router(api_router, prefix=settings.API_PREFIX)
     return app
 

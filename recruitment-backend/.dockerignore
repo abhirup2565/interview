@@ -1,0 +1,10 @@
+# Files Docker never sends into the build. Keeps the image small and secrets out of it.
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+storage/
+tests/
+Dockerfile
+.dockerignore

@@ -1,4 +1,4 @@
-"""Gives every request an id and writes one log line when it finishes.
+"""Gives every request an id, writes one log line when it finishes and records its metrics.
 
 The id comes from the caller's `X-Request-ID` header when it looks safe (so a gateway
 or the frontend can pass one through), otherwise a new one is made. It is:
@@ -8,6 +8,9 @@ or the frontend can pass one through), otherwise a new one is made. It is:
 The final line has the method, path, status, duration and who called. Its level shows how
 it went: INFO for success, WARNING for 4xx, ERROR for 5xx. Health checks and CORS
 preflights are logged at DEBUG, so they don't flood the logs.
+
+The same timing feeds the HTTP metrics (app/core/metrics.py), labelled by the route
+template. Prometheus' own reads of /metrics are left out of both.
 """
 
 import logging
@@ -19,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import settings
 from app.core.context import RequestInfo, current_request
+from app.core.metrics import HTTP_IN_PROGRESS, METRICS_PATH, observe_request, route_template
 
 logger = logging.getLogger("app.request")
 
@@ -26,7 +30,7 @@ REQUEST_ID_HEADER = "X-Request-ID"
 _HEADER_KEY = REQUEST_ID_HEADER.lower().encode()
 # A caller's id is used only if it is short and plain, so it can't inject odd text into logs.
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_QUIET_PATHS = frozenset({f"{settings.API_PREFIX}/health"})
+_QUIET_PATHS = frozenset({f"{settings.API_PREFIX}/health", METRICS_PATH})
 
 
 def request_id_from(scope: Scope) -> str:
@@ -47,9 +51,14 @@ class RequestLogMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        if scope["path"] == METRICS_PATH:  # Prometheus scraping: no id, log line or metrics
+            await self.app(scope, receive, send)
+            return
 
         info = RequestInfo(request_id=request_id_from(scope), method=scope["method"], path=scope["path"])
         token = current_request.set(info)
+        in_progress = HTTP_IN_PROGRESS.labels(info.method)
+        in_progress.inc()
         started = time.perf_counter()
         status = 500  # if the app fails before answering, it's reported as a server error
 
@@ -65,7 +74,10 @@ class RequestLogMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
-            self._log(info, scope, status, (time.perf_counter() - started) * 1000)
+            duration = time.perf_counter() - started
+            in_progress.dec()
+            observe_request(info.method, route_template(scope), status, duration)
+            self._log(info, scope, status, duration * 1000)
             current_request.reset(token)
 
     @staticmethod

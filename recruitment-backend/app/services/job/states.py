@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit_mixin import utc_now
 from app.core.context import get_current_employee_id
+from app.core.metrics import JOB_STATUS_CHANGES
 from app.core.exceptions import BadRequestException
 from app.events import record_event
 from app.models.authorisation import AuthorisationStatus
@@ -93,6 +94,7 @@ def record_job_event(db: Session, job: Job, before: str | None, reason: str | No
             reason=reason,
         ),
     )
+    JOB_STATUS_CHANGES.labels(before or "NEW", job.status.code).inc()
     # Written inside the transaction: if it rolls back, the change didn't happen (the error is logged too).
     logger.info(
         "Job %s v%s: %s -> %s",

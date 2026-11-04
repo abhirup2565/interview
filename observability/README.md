@@ -18,7 +18,7 @@ Where we are going:
                                        Grafana reads Prometheus, Loki and Tempo
 ```
 
-Steps: **1. Python logging** · 2. Backend in Docker · 3. Metrics · 4. Grafana ·
+Steps: **1. Python logging** · **2. Backend in Docker** · **3. Metrics** · 4. Grafana ·
 5. Collector + Loki · 6. Traces + Tempo · 7. Connecting the three
 
 ---
@@ -120,3 +120,216 @@ change writes a `job_status_changed` line.
 2. Watch the JSON lines; find one request's lines by its `request_id`.
 3. In the browser dev tools (Network tab), every API response has an `X-Request-ID` header
    that matches a log line.
+
+---
+
+## Step 2 – The backend in Docker
+
+### Image, container, compose
+
+| Word | What it is | Here |
+|---|---|---|
+| **Image** | A read-only package: an OS base, Python, the libraries and the code. Built once from a recipe. | `hr-recruitment/backend:dev`, built from `recruitment-backend/Dockerfile` |
+| **Container** | A running copy of an image, isolated from your machine: its own files, network and processes. | `hr-recruitment-backend-1` |
+| **Compose** | One file that describes several containers and how they connect; one command starts them all. | `docker-compose.yml` at the repo root |
+
+Why bother: every service (and later Prometheus, Loki, Tempo, Grafana) runs the same way on
+any machine, with versions pinned in files instead of "whatever is installed".
+
+### The Dockerfile, layer by layer
+
+Each instruction adds a **layer**. When you rebuild, Docker reuses every layer above the
+first one that changed, so the order goes from "rarely changes" to "often changes":
+
+```
+FROM python:3.13.5-slim          ← base: Debian + Python (downloaded once)
+ENV PYTHONUNBUFFERED=1 ...       ← logs reach `docker logs` immediately
+COPY requirements.txt            ← only this file...
+RUN pip install -r ...           ← ...so this slow step re-runs only when requirements change
+RUN useradd app                  ← a normal user: the app doesn't run as root
+COPY app/ seed/                  ← your code: changes most, so it's last (rebuilds take seconds)
+USER app
+HEALTHCHECK ... /api/v1/health   ← Docker asks every 30 s; `docker ps` shows healthy/unhealthy
+CMD uvicorn ... --host 0.0.0.0   ← 0.0.0.0 = accept connections from outside the container
+```
+
+`.dockerignore` keeps `venv/`, `tests/`, `storage/` and **`.env`** out of the image, so a
+shared image never contains your secrets.
+
+### How the container reaches things
+
+```
+ your machine                               Docker network "observability"
+ ───────────────────────────────            ──────────────────────────────────
+ browser → localhost:5173 (Vite)
+            └─ /api → localhost:8000 ──port mapping 8000:8000──▶ backend container :8000
+                                                                   │
+ MySQL :3306 ◀──────── host.docker.internal:3306 ──────────────────┘
+ recruitment-backend/storage/ ◀──── volume ────── /app/storage (JD files)
+```
+
+- **Ports**: a container's ports are private. `8000:8000` publishes the container's port
+  8000 on your machine's port 8000, so Vite's proxy works unchanged.
+- **localhost means "this container"** inside a container. `host.docker.internal` is
+  Docker's name for your machine, so the backend reaches MySQL there.
+- **MySQL user**: to MySQL, a container is another computer, and `root` may only connect
+  from `localhost`. The app uses its own user, `hr_app`, allowed only on `hr_db`. Apps
+  shouldn't use root anyway: a bug can't drop other databases.
+- **Volumes**: a container's files vanish when it is replaced. The volume maps
+  `recruitment-backend/storage` on your disk to `/app/storage` inside, so JD files survive.
+- **Networks**: containers on the same compose network reach each other **by service name**.
+  In step 3 Prometheus will read `http://backend:8000/metrics`.
+
+### Settings and secrets
+
+- The container reads `recruitment-backend/.env` (`env_file`), the same file as running it
+  locally.
+- `environment:` in the compose file replaces single values: here `DATABASE_URL`, which
+  must point at `host.docker.internal` and use `hr_app`.
+- That URL holds a password, so it lives in the **repo-root `.env`** (git-ignored), and the
+  compose file only says `${BACKEND_DATABASE_URL}`. `.env.example` shows what to put there.
+
+### Logs in Docker
+
+The app writes JSON lines to stdout; Docker stores them for each container. This is the
+"twelve-factor" rule: **an app writes logs to stdout and never manages log files**. Whatever
+runs it (Docker, Kubernetes) collects them.
+
+### Commands
+
+```bash
+docker compose up --build -d       # build the image if needed, start in the background
+docker compose ps                  # what's running, and whether it's healthy
+docker compose logs -f backend     # follow the JSON logs (Ctrl+C stops following)
+docker compose exec backend sh     # a shell inside the container (try: whoami, ls)
+docker compose restart backend     # restart after changing .env
+docker compose up --build -d       # after changing code or requirements: rebuild + replace
+docker compose down                # stop and remove the containers (the volume's files stay)
+```
+
+Only one backend may run at a time: don't also start uvicorn locally, since both would
+want port 8000 and both would run the outbox dispatcher.
+
+---
+
+## Step 3 – Metrics with Prometheus
+
+### Logs vs metrics
+
+A log line describes **one event**. A metric is **a number kept over time**: "requests
+answered so far", "requests in progress now". Numbers are tiny to store and fast to add
+up, so metrics answer questions across millions of requests ("p95 latency of
+`/jobs/{job_id}` this week") that would be slow and costly to answer from logs.
+
+### The pull model
+
+```
+backend container                               prometheus container
+┌────────────────────────────┐   every 15 s    ┌──────────────────────────────┐
+│ counters in memory          │◀── GET /metrics ─│ scrape → store (time, value) │
+│ http_requests_total{...} 42 │──── text ──────▶│ time-series database (7 days)│
+└────────────────────────────┘                 │ PromQL queries · UI :9090     │
+                                                └──────────────────────────────┘
+```
+
+- The app only **keeps numbers in memory** and shows them at `/metrics`
+  (`app/core/metrics.py`). It never sends anything.
+- **Prometheus decides** what to read and how often (`observability/prometheus.yml`).
+  If a target can't be read, Prometheus records `up == 0`; that alone tells you the
+  service is down.
+- Because the numbers live in the process, they **start from zero on restart**. That's
+  fine: queries use `rate()`, which understands counter resets.
+- `/metrics` needs no token. It's only for Prometheus, and the API gateway will never
+  route it to the outside.
+
+Open http://localhost:8000/metrics to see the raw text Prometheus reads:
+
+```
+# HELP http_requests_total HTTP requests answered, by method, route template and status code.
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="/jobs/{job_id}",status_code="200"} 15.0
+http_requests_total{method="GET",route="/jobs/{job_id}",status_code="404"} 15.0
+```
+
+### The metric types
+
+| Type | Behaviour | Here | Query it with |
+|---|---|---|---|
+| **Counter** | Only goes up | `http_requests_total`, `job_status_changes_total`, `outbox_deliveries_total` | `rate(x[5m])`: per second |
+| **Gauge** | Up and down | `http_requests_in_progress`, `outbox_events{status}` | the value itself |
+| **Histogram** | Counts observations into buckets | `http_request_duration_seconds` | `histogram_quantile(0.95, ...)` |
+
+A histogram is really several counters: `_bucket{le="0.1"}` (how many took ≤ 0.1 s),
+`_count` (how many in total) and `_sum` (total seconds). Prometheus estimates percentiles
+from the buckets, so the bucket edges (5 ms … 10 s) decide how precise the answer is.
+
+`outbox_events` is a **custom collector**: instead of being updated in code, it counts the
+outbox rows in the database each time Prometheus scrapes. PENDING climbing means the
+dispatcher is stuck; any FAILED needs a look.
+
+### Labels and cardinality
+
+Labels split one metric into **series**: every combination of label values is stored as
+its own series. So labels must have few possible values:
+
+| Good label | Bad label | Why |
+|---|---|---|
+| `route="/jobs/{job_id}"` | `path="/jobs/14"` | one series per job id → unlimited series |
+| `status_code="404"` | `request_id="..."` | unique per request |
+| `to_status="PUBLISHED"` | `employee_id="EMP005"` | grows with users |
+
+This is why the route label is the **template** (taken from Starlette's matched route)
+and why unknown paths all share `route="unmatched"`. Per-request detail belongs in
+logs and traces, not in labels. (Route templates don't include the shared `/api/v1`.
+Requests rejected before routing, such as a missing token, are also `unmatched`.)
+
+### RED: the three numbers for any service
+
+- **Rate**: requests per second.
+- **Errors**: the share that failed.
+- **Duration**: how long they took, as percentiles (p50 typical, p95/p99 the slow tail).
+
+Averages hide problems: 99 fast requests and 1 that takes 10 s average to "fine". p99
+shows the 10 s.
+
+### PromQL to try (http://localhost:9090 → Query)
+
+```promql
+up                                                           # 1 = target readable
+sum by (route) (rate(http_requests_total[1m]))               # requests per second per route
+sum by (status_code) (rate(http_requests_total[5m]))         # traffic by status
+sum(rate(http_requests_total{status_code=~"5.."}[5m]))
+  / sum(rate(http_requests_total[5m]))                       # share of 5xx (empty until one happens)
+histogram_quantile(0.95,
+  sum by (le, route) (rate(http_request_duration_seconds_bucket[5m])))   # p95 latency per route
+sum(http_requests_in_progress)                               # requests being handled now
+increase(job_status_changes_total[1h])                       # job status changes in the last hour
+outbox_events{status="PENDING"}                              # events waiting
+process_resident_memory_bytes                                # memory used by the backend
+```
+
+- `rate(x[5m])`: per-second rate over the last 5 minutes. `increase(x[1h])`: how much it
+  grew in the hour.
+- `sum by (label)`: add series together, keeping only that label.
+- A query can return **nothing** when no series exists yet (no 5xx has happened). In
+  Grafana, add `or vector(0)` to show 0 instead.
+- **Status → Targets** in the UI shows each target, `up` or `down`, and its last error.
+
+### Adding a metric
+
+```python
+from prometheus_client import Counter
+CANDIDATES_SHORTLISTED = Counter("candidates_shortlisted_total", "...", ["job_code"])  # careful: one series per job
+CANDIDATES_SHORTLISTED.labels(job.job_code).inc()
+```
+
+Define metrics once, at module level, with a `_total` suffix for counters and the unit
+in the name (`_seconds`, `_bytes`).
+
+### Commands
+
+```bash
+docker compose up -d --build                        # backend + prometheus
+curl localhost:8000/metrics                         # what Prometheus reads
+curl -X POST localhost:9090/-/reload                # re-read prometheus.yml after editing it
+```

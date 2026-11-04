@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit_mixin import utc_now
+from app.core.metrics import OUTBOX_DELIVERIES
 from app.events.contracts import EventEnvelope
 from app.models.events.outbox_event import OutboxEvent, OutboxStatus
 
@@ -102,12 +103,15 @@ class OutboxDispatcher:
             row.last_error = f"{type(exc).__name__}: {exc}"[:1000]
             if row.attempts >= self.max_attempts:
                 row.status = OutboxStatus.FAILED
+                OUTBOX_DELIVERIES.labels("failed").inc()
                 logger.error("Giving up on event %s after %d attempts: %s", row.event_id, row.attempts, exc)
             else:
+                OUTBOX_DELIVERIES.labels("retry").inc()
                 logger.warning("Event %s failed (attempt %d), will retry: %s", row.event_id, row.attempts, exc)
             row.set_audit_mixin_on_update(DISPATCHER_ID)
             return False
         row.status = OutboxStatus.PUBLISHED
+        OUTBOX_DELIVERIES.labels("delivered").inc()
         row.published_at = utc_now()
         row.last_error = None
         row.set_audit_mixin_on_update(DISPATCHER_ID)
