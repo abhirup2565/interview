@@ -8,3 +8,4 @@ SOURCE seed/user/01_admin_user.sql;
 SOURCE seed/authorisation/01_authoriser_groups.sql;
 SOURCE seed/authorisation/02_authorisation_templates.sql;
 SOURCE seed/job/01_job_statuses.sql;
+SOURCE seed/application/01_application_statuses.sql;

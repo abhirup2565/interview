@@ -201,18 +201,9 @@ def test_action_and_resource_endpoints(client, admin_headers):
     assert client.get(f"{API}/resources/{resource['id']}", headers=admin_headers).status_code == 404
 
 
-def test_candidate_routes_need_token_and_record_audit_user(client, admin_headers):
-    body = {"full_name": "Ivy", "email": "ivy@example.com"}
-    assert client.post(f"{API}/candidates", json=body).status_code == 401
-
-    response = client.post(f"{API}/candidates", json=body, headers=admin_headers)
-    assert response.status_code == 201
-    created = response.json()["data"]
-    assert created["created_by"] == ADMIN_ID and created["created_at"]
-    assert created["modified_by"] is None and created["modified_at"] is None
-
-    patched = client.patch(
-        f"{API}/candidates/{created['id']}", json={"phone": "123"}, headers=admin_headers
-    ).json()["data"]
-    assert patched["modified_by"] == ADMIN_ID and patched["modified_at"] is not None
-    assert client.get(f"{API}/candidates", headers=admin_headers).json()["total_records"] == 1
+def test_candidates_are_read_only(client, admin_headers):
+    """Candidates are created only from application mails, never through the API."""
+    assert client.get(f"{API}/candidates").status_code == 401
+    assert client.get(f"{API}/candidates", headers=admin_headers).json()["total_records"] == 0
+    body = {"first_name": "Ivy", "last_name": "Lee", "email": "ivy@example.com", "phone": "9820011111"}
+    assert client.post(f"{API}/candidates", json=body, headers=admin_headers).status_code == 405

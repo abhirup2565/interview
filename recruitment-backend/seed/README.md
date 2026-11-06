@@ -16,6 +16,7 @@ Run order:
 6. `authorisation/01_authoriser_groups.sql` – HR_MANAGERS, FINANCE_MANAGERS, PMO (no members)
 7. `authorisation/02_authorisation_templates.sql` – JOB_PUBLISH: HR managers → finance managers → PMO
 8. `job/01_job_statuses.sql` – DRAFT, PENDING_APPROVAL, APPROVED, PUBLISHED, ON_HOLD, CANCELLED, ARCHIVED
+9. `application/01_application_statuses.sql` – RECEIVED
 
 ## Demo data (optional)
 
@@ -37,6 +38,7 @@ The API creates missing tables on start, but it doesn't add columns to tables th
 already exist. Run these once on a database created before the change:
 
 - `migrations/2026-11-01_jobs_resume_group.sql` – adds `jobs.resume_criteria_group_id`
+- `migrations/2026-11-06_candidates_from_email.sql` – drops the old `candidates` table (full_name, position_applied); the API recreates it with first_name, last_name, email, phone, source
 
 Run them all from the `recruitment-backend` folder with the MySQL client:
 

@@ -25,10 +25,25 @@ class Settings(BaseSettings):
     OUTBOX_POLL_SECONDS: float = Field(default=2, gt=0)
     OUTBOX_MAX_ATTEMPTS: int = Field(default=10, gt=0)
 
+    # Messaging (RabbitMQ). With MESSAGING_ENABLED the outbox also publishes every event to the
+    # EVENTS_EXCHANGE; the worker (python -m app.worker) consumes this service's queue.
+    MESSAGING_ENABLED: bool = False
+    RABBITMQ_URL: str = "amqp://guest:guest@localhost:5672/%2F"
+    EVENTS_EXCHANGE: str = "hr.events"
+    MESSAGING_QUEUE: str = "recruitment.events"
+    MESSAGING_DELIVERY_LIMIT: int = Field(default=5, gt=0)  # failed deliveries before dead-lettering
+    WORKER_METRICS_PORT: int = 9101
+
     # Documents (e.g. job descriptions). "local" saves under DOCUMENT_ROOT; other
     # backends (S3, Google Cloud Storage) can be registered in DocumentStorageFactory.
     DOCUMENT_STORAGE_BACKEND: str = "local"
     DOCUMENT_ROOT: Path = BASE_DIR / "storage"
+    # "s3" backend: MinIO in Docker (S3_ENDPOINT_URL=http://minio:9000), AWS S3 with no endpoint.
+    S3_ENDPOINT_URL: str = ""
+    S3_BUCKET: str = "hr-documents"
+    S3_REGION: str = "us-east-1"
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
     JD_MAX_BYTES: int = Field(default=5 * 1024 * 1024, gt=0)
     JD_ALLOWED_EXTENSIONS: tuple[str, ...] = (".pdf", ".doc", ".docx")
     # Largest request body the API accepts (a JD upload plus form overhead).

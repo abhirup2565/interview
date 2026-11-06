@@ -1,27 +1,97 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+"""Candidates and their applications, as returned by the API (read-only: candidates are created
+from application mails)."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
 
 from app.core.schemas import AuditOut
+from app.models.application import Application
+from app.models.candidate import Candidate, CandidateSource
 
 
-class CandidateBase(BaseModel):
-    full_name: str = Field(min_length=1, max_length=150)
-    email: EmailStr
-    phone: str | None = Field(default=None, max_length=20)
-    position_applied: str | None = Field(default=None, max_length=150)
+class CandidateRef(BaseModel):
+    id: int
+    first_name: str
+    last_name: str
+    email: str
+    phone: str
 
 
-class CandidateCreate(CandidateBase):
-    pass
+class ApplicationOut(AuditOut):
+    id: int
+    candidate: CandidateRef
+    job_id: int
+    job_code: str
+    job_title: str
+    job_version: int
+    status: str           # code, e.g. RECEIVED
+    status_name: str      # for display, e.g. Received
+    cv_filename: str
+    inbound_email_id: int
+    received_at: datetime
+
+    @classmethod
+    def build(cls, application: Application) -> "ApplicationOut":
+        c = application.candidate
+        return cls(
+            id=application.id,
+            candidate=CandidateRef(id=c.id, first_name=c.first_name, last_name=c.last_name, email=c.email, phone=c.phone),
+            job_id=application.job_id,
+            job_code=application.job_code,
+            job_title=application.job.title,
+            job_version=application.job.version,
+            status=application.status.code,
+            status_name=application.status.name,
+            cv_filename=application.cv_filename,
+            inbound_email_id=application.inbound_email_id,
+            received_at=application.received_at,
+            created_by=application.created_by,
+            created_at=application.created_at,
+            modified_by=application.modified_by,
+            modified_at=application.modified_at,
+        )
 
 
-class CandidateUpdate(BaseModel):
-    full_name: str | None = Field(default=None, min_length=1, max_length=150)
-    email: EmailStr | None = None
-    phone: str | None = Field(default=None, max_length=20)
-    position_applied: str | None = Field(default=None, max_length=150)
+class CandidateApplication(BaseModel):
+    id: int
+    job_id: int
+    job_code: str
+    job_title: str
+    status: str
+    status_name: str
+    cv_filename: str
+    received_at: datetime
 
 
-class CandidateOut(CandidateBase, AuditOut):
+class CandidateOut(AuditOut):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    first_name: str
+    last_name: str
+    email: str
+    phone: str
+    source: CandidateSource
+    applications: list[CandidateApplication]
+
+    @classmethod
+    def build(cls, candidate: Candidate) -> "CandidateOut":
+        return cls(
+            id=candidate.id,
+            first_name=candidate.first_name,
+            last_name=candidate.last_name,
+            email=candidate.email,
+            phone=candidate.phone,
+            source=candidate.source,
+            applications=[
+                CandidateApplication(id=a.id, job_id=a.job_id, job_code=a.job_code, job_title=a.job.title,
+                                     status=a.status.code, status_name=a.status.name,
+                                     cv_filename=a.cv_filename, received_at=a.received_at)
+                for a in candidate.applications
+            ],
+            created_by=candidate.created_by,
+            created_at=candidate.created_at,
+            modified_by=candidate.modified_by,
+            modified_at=candidate.modified_at,
+        )

@@ -10,6 +10,7 @@ from app.core.security import create_access_token, create_refresh_token, decode_
 from app.models.auth.user_session import UserSession
 from app.schemas.auth.auth import TokenPairOut
 from app.services.auth.session_service import SessionService
+from app.services.role_access.role_service import RoleService
 from app.services.user.user_service import UserService
 
 
@@ -62,7 +63,9 @@ class AuthService:
     def _token_pair(self, session: UserSession) -> TokenPairOut:
         remaining = session.expires_at.replace(tzinfo=timezone.utc) - utc_now().replace(tzinfo=timezone.utc)
         return TokenPairOut(
-            access_token=create_access_token(session.employee_id, session.session_id),
+            access_token=create_access_token(
+                session.employee_id, session.session_id, RoleService(self.db).token_permissions(session.employee_id)
+            ),
             refresh_token=create_refresh_token(
                 session.employee_id, session.session_id, session.refresh_jti, session.expires_at
             ),

@@ -21,5 +21,8 @@ FROM (
     UNION ALL SELECT 'RESUME_CRITERIA', 'Resume shortlisting criteria'
     UNION ALL SELECT 'RESUME_CRITERIA_CATEGORY', 'Resume criteria categories'
     UNION ALL SELECT 'RESUME_CRITERIA_GROUP', 'Resume criteria groups and their criteria'
+    UNION ALL SELECT 'CANDIDATE', 'Candidates (created from application mails)'
+    UNION ALL SELECT 'APPLICATION', 'Applications to jobs, with their resumes'
+    UNION ALL SELECT 'INBOUND_EMAIL', 'Application mails received by the Notification service'
 ) AS v
 WHERE NOT EXISTS (SELECT 1 FROM resources r WHERE r.resource_code = v.resource_code);

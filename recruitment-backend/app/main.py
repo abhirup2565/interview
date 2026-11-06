@@ -16,6 +16,7 @@ from app.core.metrics import METRICS_PATH, metrics_endpoint, register_collectors
 from app.core.request_logging import REQUEST_ID_HEADER, RequestLogMiddleware
 from app.core.telemetry import instrument_app, setup_telemetry, shutdown_telemetry
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
+from app.messaging import RabbitMqPublisher
 from app.routes import api_router
 from app.services.job import job_approval_observer
 
@@ -34,10 +35,14 @@ async def lifespan(app: FastAPI):
         logger.error("Could not connect to the database: %s", exc)
 
     # Deliver outbox events (e.g. approval requests) to observers in the background.
-    # A notification-service forwarder will be subscribed here later.
     outbox_dispatcher.subscribe(logging_observer)  # no-op if already subscribed
     # Moves a job to APPROVED (or back to DRAFT) when its approval request finishes.
     outbox_dispatcher.subscribe(job_approval_observer)
+    # Publishes every event to RabbitMQ, for the other services.
+    publisher = None
+    if settings.MESSAGING_ENABLED:
+        publisher = RabbitMqPublisher.from_settings(settings)
+        outbox_dispatcher.subscribe(publisher)
     dispatch_task = None
     if settings.OUTBOX_DISPATCH_ENABLED:
         dispatch_task = asyncio.create_task(run_dispatch_loop(outbox_dispatcher, settings.OUTBOX_POLL_SECONDS))
@@ -48,6 +53,9 @@ async def lifespan(app: FastAPI):
         dispatch_task.cancel()
         with suppress(asyncio.CancelledError):
             await dispatch_task
+    if publisher is not None:
+        outbox_dispatcher.unsubscribe(publisher)
+        publisher.close()
     engine.dispose()
     shutdown_telemetry()  # send the last batch of logs
 

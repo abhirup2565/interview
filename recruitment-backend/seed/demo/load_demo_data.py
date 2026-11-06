@@ -1,5 +1,5 @@
 """Load demo data for showing the app: users, roles, approvers, question bank,
-resume criteria, candidates and jobs in every status.
+resume criteria and jobs in every status. (Candidates come only from application mails.)
 
 Everything goes through the services, so approvals, job history, versions and
 JD files come out exactly as if someone had used the app.
@@ -23,14 +23,12 @@ from app.core.database import SessionLocal
 from app.events import OutboxDispatcher, logging_observer
 from app.models.job import JobQuestionAnswer, WorkMode
 from app.models.question_bank import SelectionCriteriaType as T
-from app.schemas.candidate.candidate import CandidateCreate
 from app.services.authorisation import (
     AuthorisationRequestService,
     AuthorisationTemplateService,
     AuthoriserGroupService,
     AuthoriserService,
 )
-from app.services.candidate.candidate_service import CandidateService
 from app.services.job import JobApprovalObserver, JobService
 from app.services.job.inputs import CriteriaInput, ResumeCriteriaInput
 from app.services.question_bank import (
@@ -158,16 +156,6 @@ RESUME_GROUPS = {
     "FRESHER_RESUME": ("Graduates and freshers", ["portfolio", "shipped", "grad_year", "degree"]),
 }
 
-CANDIDATES = [
-    ("Aditya Kulkarni", "aditya.kulkarni@example.com", "+91 98200 11111", "Senior Backend Engineer"),
-    ("Sneha Patil", "sneha.patil@example.com", "+91 98200 22222", "Senior Backend Engineer"),
-    ("Rohan Gupta", "rohan.gupta@example.com", "+91 98200 33333", "Frontend Developer (React)"),
-    ("Meera Nair", "meera.nair@example.com", "+91 98200 44444", "Frontend Developer (React)"),
-    ("Karan Malhotra", "karan.malhotra@example.com", "+91 98200 55555", "Graduate Software Engineer"),
-    ("Pooja Reddy", "pooja.reddy@example.com", "+91 98200 66666", "Graduate Software Engineer"),
-    ("Imran Sheikh", "imran.sheikh@example.com", "+91 98200 77777", "Data Analyst"),
-    ("Divya Joshi", "divya.joshi@example.com", "+91 98200 88888", "Enterprise Sales Manager"),
-]
 
 
 def as_user(employee_id):
@@ -291,10 +279,6 @@ class Demo:
             for key in keys:
                 groups.add_criteria(group.id, r[key])
 
-    def candidates(self):
-        service = CandidateService(self.db)
-        for full_name, email, phone, position in CANDIDATES:
-            service.create(CandidateCreate(full_name=full_name, email=email, phone=phone, position_applied=position))
 
     # ---------- Jobs ----------
 
@@ -517,7 +501,6 @@ def main():
             demo.people()
             demo.question_bank()
             demo.resume_criteria()
-            demo.candidates()
         demo.all_jobs()
         demo.dispatcher.dispatch_pending()
         print(f"Demo data loaded. Demo users sign in with the password {DEMO_PASSWORD}.")

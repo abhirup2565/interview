@@ -8,28 +8,146 @@
 
 name: hr-recruitment
 
+# Settings shared by the recruitment API and its worker (a YAML "anchor": written once,
+# merged into both services with <<: *recruitment-env).
+x-recruitment-env: &recruitment-env
+  # MySQL runs on your machine, not in Docker. Inside a container "localhost" is the
+  # container itself; host.docker.internal is your machine.
+  DATABASE_URL: ${BACKEND_DATABASE_URL:?set BACKEND_DATABASE_URL in .env}
+  LOG_FORMAT: json
+  OTEL_ENABLED: "true"                               # also send logs and traces to the collector
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  ENVIRONMENT: docker
+  MESSAGING_ENABLED: "true"                          # publish outbox events to RabbitMQ
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
+
+# Settings of the Notification service, shared by its API and its worker.
+x-notification-env: &notification-env
+  DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?set NOTIFICATION_DATABASE_URL in .env}
+  SECRET_KEY: ${AUTH_SECRET_KEY:?set AUTH_SECRET_KEY in .env}   # checks Recruitment's tokens
+  LOG_FORMAT: json
+  OTEL_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  ENVIRONMENT: docker
+  MESSAGING_ENABLED: "true"
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2F
+
 services:
   backend:
     build: ./recruitment-backend          # built from recruitment-backend/Dockerfile
     image: hr-recruitment/backend:dev
     env_file: ./recruitment-backend/.env  # the same settings as running it locally...
     environment:                          # ...with these replacing the ones in that file
-      # MySQL runs on your machine, not in Docker. Inside a container "localhost" is the
-      # container itself; host.docker.internal is your machine.
-      DATABASE_URL: ${BACKEND_DATABASE_URL:?set BACKEND_DATABASE_URL in .env}
-      LOG_FORMAT: json
-      OTEL_ENABLED: "true"                               # also send logs to the collector
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      ENVIRONMENT: docker
+      <<: *recruitment-env
     extra_hosts:
       - "host.docker.internal:host-gateway"  # Docker Desktop has it already; this adds it on Linux
     ports:
       - "8000:8000"                       # your machine's port 8000 → the container's port 8000
     volumes:
-      # JD files are saved on your disk, so they survive the container being rebuilt.
+      # Documents (JDs, CVs) are saved on your disk, so they survive the container being
+      # rebuilt. The worker and the Notification service mount the same folder: for now
+      # this shared folder is how files pass between services (object storage later).
       - ./recruitment-backend/storage:/app/storage
     networks: [observability]
-    depends_on: [otel-collector]
+    depends_on:
+      otel-collector:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The recruitment worker: same image, consumes the service's RabbitMQ queue
+  # (python -m app.worker). Its metrics are on :9101 for Prometheus.
+  recruitment-worker:
+    image: hr-recruitment/backend:dev
+    command: ["python", "-m", "app.worker"]
+    env_file: ./recruitment-backend/.env
+    environment:
+      <<: *recruitment-env
+      SERVICE_NAME: recruitment-worker                   # tells its logs and traces apart
+      OUTBOX_DISPATCH_ENABLED: "false"                   # the API dispatches the outbox
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./recruitment-backend/storage:/app/storage
+    healthcheck:
+      disable: true                                      # the image's check calls the API, which the worker doesn't run
+    networks: [observability]
+    depends_on:
+      backend:
+        condition: service_healthy                       # the API creates the tables first
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The Notification service: reads application mails (step 3), later sends emails.
+  # API: http://localhost:8001/docs
+  notification:
+    build: ./notification-backend
+    image: hr-recruitment/notification:dev
+    environment:
+      <<: *notification-env
+      # Reading application mails from Gmail (IMAP). Off until set in .env. Only this
+      # container reads the mailbox, so only it gets the password (not the worker).
+      MAIL_INTAKE_ENABLED: ${MAIL_INTAKE_ENABLED:-false}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+      MAIL_POLL_SECONDS: ${MAIL_POLL_SECONDS:-60}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8001:8000"                                      # your machine's 8001 → the container's 8000
+    volumes:
+      - ./recruitment-backend/storage:/app/storage       # the documents folder shared with Recruitment
+    networks: [observability]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+  # Consumes notification.events (e.g. the outcome of each application mail, step 3).
+  notification-worker:
+    image: hr-recruitment/notification:dev
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *notification-env
+      SERVICE_NAME: notification-worker
+      OUTBOX_DISPATCH_ENABLED: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./recruitment-backend/storage:/app/storage
+    healthcheck:
+      disable: true
+    networks: [observability]
+    depends_on:
+      notification:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Step 1 of candidate intake: the message broker. Services publish events to the
+  # "hr.events" exchange; each service consumes its own queue.
+  # Management UI: http://localhost:15672 (RABBITMQ_USER / RABBITMQ_PASSWORD from .env)
+  rabbitmq:
+    image: rabbitmq:4.1.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq                  # queues and messages survive restarts
+    ports:
+      - "5672:5672"     # AMQP: so an app running outside Docker can connect too
+      - "15672:15672"   # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [observability]
     restart: unless-stopped
 
   # Step 5–6: receives logs and traces over OTLP and forwards them to Loki and Tempo.
@@ -89,6 +207,27 @@ services:
     restart: unless-stopped
 
   # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.
+  # The API gateway: the one address the browser talks to (http://localhost:8090).
+  # (Not 8080: on this machine a Windows service, ApplicationWebServer.exe, already uses it.)
+  # It sends /api/recruitment/... to backend and /api/notification/... to notification
+  # (routes in gateway/dynamic.yml). Dashboard: http://localhost:8081/dashboard/
+  gateway:
+    image: traefik:v3.7.16
+    volumes:
+      - ./gateway/traefik.yml:/etc/traefik/traefik.yml:ro   # Traefik's own settings
+      - ./gateway/dynamic.yml:/etc/traefik/dynamic.yml:ro   # the routes (re-read on save)
+    ports:
+      - "8090:80"                 # the gateway
+      - "127.0.0.1:8081:8080"     # dashboard, only from this machine
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks: [observability]
+    depends_on: [backend, notification]
+    restart: unless-stopped
+
   # UI: http://localhost:3000 – view without signing in; sign in as "admin" to edit.
   grafana:
     image: grafana/grafana:12.0.2
@@ -119,6 +258,7 @@ volumes:
   grafana-data:
   loki-data:
   tempo-data:
+  rabbitmq-data:
 
 networks:
   # A private network for these containers: they reach each other by service name

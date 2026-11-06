@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import transaction
 from app.core.exceptions import ConflictException, NotFoundException
+from app.core.rbac import TOKEN_RESOURCES
 from app.models.role_access.action import Action
 from app.models.role_access.resource import Resource
 from app.models.role_access.role import Role
@@ -236,6 +237,23 @@ class RoleService:
             mapping.set_audit_mixin_on_update()
 
     # ---------- Authorization ----------
+
+    def token_permissions(self, emp_id: str) -> list[str]:
+        """The user's permissions on other services' resources, as "RESOURCE:ACTION" strings."""
+        rows = self.db.execute(
+            select(Resource.resource_code, Action.action_code)
+            .select_from(UserRoleMapping)
+            .join(RolePermission, RolePermission.role_id == UserRoleMapping.role_id)
+            .join(Resource, Resource.id == RolePermission.resource_id)
+            .join(Action, Action.id == RolePermission.action_id)
+            .where(
+                UserRoleMapping.employee_id == emp_id,
+                UserRoleMapping.is_active.is_(True),
+                Resource.resource_code.in_(TOKEN_RESOURCES),
+            )
+            .distinct()
+        ).all()
+        return sorted(f"{resource}:{action}" for resource, action in rows)
 
     def is_user_authorised(self, emp_id: str, action_id: int, resource_id: int) -> bool:
         user = self.db.scalar(select(User).where(User.employee_id == emp_id))

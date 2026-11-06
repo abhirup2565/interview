@@ -139,7 +139,8 @@ export function filenameFromDisposition(header: string | undefined | null, fallb
   return plain?.[1]?.trim() || fallback
 }
 
-function saveBlob(blob: Blob, filename: string) {
+/** Hand a downloaded file to the browser under the given name. */
+export function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

@@ -1,0 +1,46 @@
+# Traefik's own settings ("static configuration"): read once at start-up.
+# Changing this file needs a restart:  docker compose restart gateway
+# The routes themselves are in dynamic.yml, which Traefik re-reads by itself.
+
+entryPoints:
+  # Where requests come in. Inside the container this is port 80; compose publishes it on
+  # your machine as http://localhost:8090.
+  web:
+    address: ":80"
+    http:
+      # Drop headers whose names only *look like* another header (X_Forwarded_For for
+      # X-Forwarded-For): some servers treat them as the same, which would let a client
+      # fake the headers Traefik sets.
+      aliasHeadersStrategy: delete
+  # Traefik's own port: the dashboard, its API and the /ping health check. Published only
+  # on 127.0.0.1:8081, so it can't be reached from other machines.
+  traefik:
+    address: ":8080"
+    http:
+      aliasHeadersStrategy: delete
+
+# The dashboard (http://localhost:8081/dashboard/): every router, rule and service, live.
+# "insecure" means it's served on the traefik entry point without a route or login, which
+# is fine for a local setup bound to 127.0.0.1; never publish it like this on a server.
+api:
+  dashboard: true
+  insecure: true
+
+# GET /ping on the traefik entry point answers "OK": used by Docker's health check.
+ping:
+  entryPoint: traefik
+
+providers:
+  # Routes come from a file we write (not from Docker labels): everything in one place, and
+  # Traefik doesn't need access to the Docker socket.
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: true   # edits are applied within a second, no restart
+
+log:
+  level: INFO
+  format: json
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false

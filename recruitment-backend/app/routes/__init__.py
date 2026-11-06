@@ -31,3 +31,4 @@ for question_bank_router in question_bank.routers:
 for resume_criteria_router in resume_criteria.routers:
     api_router.include_router(resume_criteria_router)
 api_router.include_router(candidate.router)
+api_router.include_router(candidate.applications_router)

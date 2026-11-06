@@ -19,18 +19,22 @@ def _encode(claims: dict[str, Any]) -> str:
     return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_access_token(employee_id: str, session_id: str) -> str:
+def create_access_token(employee_id: str, session_id: str, permissions: list[str] | None = None) -> str:
+    """`permissions`: the user's permissions on other services' resources, e.g.
+    ["INBOUND_EMAIL:READ"] (see TOKEN_RESOURCES in app/core/rbac.py). Those services check them
+    in the token, since they can't read this database."""
     now = datetime.now(timezone.utc)
-    return _encode(
-        {
-            "sub": employee_id,
-            "sid": session_id,
-            "jti": uuid.uuid4().hex,
-            "type": "access",
-            "iat": now,
-            "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-        }
-    )
+    claims = {
+        "sub": employee_id,
+        "sid": session_id,
+        "jti": uuid.uuid4().hex,
+        "type": "access",
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+    }
+    if permissions:
+        claims["perms"] = sorted(permissions)
+    return _encode(claims)
 
 
 def create_refresh_token(employee_id: str, session_id: str, jti: str, expires_at: datetime) -> str:

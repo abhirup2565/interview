@@ -16,6 +16,31 @@ scrape_configs:
         labels:
           service: recruitment-backend   # added to every series from this target
 
+  # The recruitment worker (consumes RabbitMQ messages): messages_consumed_total, ...
+  - job_name: recruitment-worker
+    static_configs:
+      - targets: ["recruitment-worker:9101"]
+        labels:
+          service: recruitment-worker
+
+  # The Notification service: its API and its worker.
+  - job_name: notification
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["notification:8000"]
+        labels:
+          service: notification-backend
+  - job_name: notification-worker
+    static_configs:
+      - targets: ["notification-worker:9101"]
+        labels:
+          service: notification-worker
+
+  # RabbitMQ's own metrics (queue depth, messages in/out, consumers) from its Prometheus plugin.
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
   # The OTel Collector's own metrics: records received, sent and failed per pipeline.
   - job_name: otel-collector
     static_configs:

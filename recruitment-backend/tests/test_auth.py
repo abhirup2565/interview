@@ -189,3 +189,17 @@ def test_audit_uses_employee_id_from_token(client, admin_headers):
         f"{API}/roles/{created['id']}", json={"role": "AUDITED_2"}, headers=admin_headers
     ).json()["data"]
     assert updated["modified_by"] == ADMIN_ID
+
+
+# ---------- Permissions for other services ----------
+
+def test_access_tokens_carry_permissions_on_other_services_resources(client, db, admin_headers):
+    access = admin_headers["Authorization"].removeprefix("Bearer ")
+    claims = jwt.decode(access, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    # ADMIN has CRUD on INBOUND_EMAIL (a Notification resource); this service's own
+    # resources (JOB, USER, ...) are not listed: it checks those in its database.
+    assert claims["perms"] == ["INBOUND_EMAIL:CREATE", "INBOUND_EMAIL:DELETE", "INBOUND_EMAIL:READ", "INBOUND_EMAIL:UPDATE"]
+
+    UserService(db).create_user("No Roles", "E9", "nine-pass-1")
+    plain = tokens_for(client, "E9", "nine-pass-1")["access_token"]
+    assert "perms" not in jwt.decode(plain, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])

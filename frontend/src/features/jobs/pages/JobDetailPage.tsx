@@ -4,6 +4,7 @@ import { SecondaryTabs, type SecondaryTab } from '@/components/common/SecondaryT
 import { Spinner } from '@/components/common/Spinner'
 import { DataTableBadge } from '@/components/data-table'
 import { currentStepLabel, formatUtc } from '@/features/authorisation/status'
+import { JobApplicationsTab } from '@/features/candidates/components/JobApplicationsTab'
 import { CriteriaTab } from '@/features/jobs/components/CriteriaTab'
 import { HistoryTab } from '@/features/jobs/components/HistoryTab'
 import { JdTab } from '@/features/jobs/components/JdTab'
@@ -133,6 +134,7 @@ export function JobDetailPage() {
       badge: history.data?.length || undefined,
       content: <HistoryTab entries={history.data} isPending={history.isPending} error={history.error} />,
     },
+    { id: 'applications', label: 'Applications', content: <JobApplicationsTab job={job} /> },
     { id: 'versions', label: 'Versions', badge: job.version > 1 ? job.version : undefined, content: <VersionsTab job={job} /> },
   ]
 

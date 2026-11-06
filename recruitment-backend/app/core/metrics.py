@@ -61,6 +61,21 @@ JOB_STATUS_CHANGES = Counter(
     "Job status changes, e.g. DRAFT -> PENDING_APPROVAL. from_status is NEW for a new job.",
     ["from_status", "to_status"],
 )
+APPLICATIONS_RECEIVED = Counter(
+    "applications_received_total",
+    "Application mails handled: accepted (new application), duplicate (already applied) or rejected (job not open).",
+    ["outcome"],
+)
+MESSAGES_PUBLISHED = Counter(
+    "messages_published_total",
+    "Events published to RabbitMQ (confirmed by the broker), by event type.",
+    ["event_type"],
+)
+MESSAGES_CONSUMED = Counter(
+    "messages_consumed_total",
+    "Messages taken from this service's queue: processed, duplicate (already handled), ignored (no handler) or failed.",
+    ["event_type", "outcome"],
+)
 OUTBOX_DELIVERIES = Counter(
     "outbox_deliveries_total",
     "Outbox events handed to observers: delivered, retry (failed, will try again) or failed (gave up).",
@@ -90,6 +105,8 @@ for _from, _to in JOB_TRANSITIONS:
     JOB_STATUS_CHANGES.labels(_from, _to)
 for _outcome in ("delivered", "retry", "failed"):
     OUTBOX_DELIVERIES.labels(_outcome)
+for _outcome in ("accepted", "duplicate", "rejected"):
+    APPLICATIONS_RECEIVED.labels(_outcome)
 
 
 def route_template(scope: Scope) -> str:

@@ -3,7 +3,7 @@ import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestCo
 import type { ApiResponse, ListResult } from '@/services/api/types'
 import { tokenStorage } from '@/services/storage/tokenStorage'
 
-export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
+export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? '/api/recruitment/v1'
 
 export class ApiError extends Error {
   readonly status: number

@@ -40,7 +40,7 @@ Questions asked along the way, with their answers, are at the end:
 From the repo root (`hr-recruitment`):
 
 ```bash
-docker compose up -d        # backend, collector, Loki, Tempo, Prometheus, Grafana, in the background
+docker compose up -d        # both services and their workers, RabbitMQ, collector, Loki, Tempo, Prometheus, Grafana
 docker compose ps           # backend should say (healthy); the others "Up"
 ```
 
@@ -57,6 +57,8 @@ npm run dev
 |---|---|---|
 | The app | http://localhost:5173 | EMP001 / your admin password, or EMP002–EMP009 / `demo@123` |
 | API docs | http://localhost:8000/docs | – |
+| Notification API docs | http://localhost:8001/docs | – |
+| RabbitMQ | http://localhost:15672 | `RABBITMQ_USER` / `RABBITMQ_PASSWORD` from `.env` |
 | Grafana | http://localhost:3000 | not needed to view; `admin` + `GRAFANA_ADMIN_PASSWORD` to edit |
 | Prometheus | http://localhost:9090 | – |
 | Raw metrics | http://localhost:8000/metrics | – |

@@ -12,9 +12,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // Forward API calls to the FastAPI backend during development.
+    // Every API call goes to the API gateway (Traefik, docker compose service "gateway"),
+    // which sends /api/recruitment/... and /api/notification/... on to each service.
     proxy: {
-      '/api': { target: 'http://localhost:8000', changeOrigin: true },
+      '/api': { target: 'http://localhost:8090', changeOrigin: true },
     },
   },
   test: {

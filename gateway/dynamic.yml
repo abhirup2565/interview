@@ -1,0 +1,58 @@
+# The routes ("dynamic configuration"). Traefik watches this file: save it and the change is
+# live within a second, no restart.
+#
+# A request goes  entry point ─▶ router (does the rule match?) ─▶ middlewares ─▶ service
+#
+#   GET /api/recruitment/v1/jobs      ─▶ router recruitment  ─▶ /api/v1/jobs   ─▶ backend:8000
+#   GET /api/notification/v1/inbound-emails
+#                                     ─▶ router notification ─▶ /api/v1/...    ─▶ notification:8000
+#
+# Each service keeps its own /api/v1 paths; only the gateway knows the service prefixes.
+# Anything else (e.g. /metrics, /docs) matches no router and gets 404: those stay internal.
+
+http:
+  routers:
+    recruitment:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/recruitment/`)
+      middlewares: [recruitment-prefix]
+      service: recruitment
+
+    notification:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/notification/`)
+      middlewares: [notification-prefix]
+      service: notification
+
+  middlewares:
+    # /api/recruitment/v1/jobs → /api/v1/jobs. The original path is kept in the
+    # X-Replaced-Path header, should a service want it.
+    recruitment-prefix:
+      replacePathRegex:
+        regex: ^/api/recruitment/(.*)
+        replacement: /api/$1
+    notification-prefix:
+      replacePathRegex:
+        regex: ^/api/notification/(.*)
+        replacement: /api/$1
+
+  services:
+    # Where requests are sent: the containers' names on the Docker network. One server each
+    # now; listing more would spread requests across them (that's the "load balancer").
+    recruitment:
+      loadBalancer:
+        servers:
+          - url: http://backend:8000
+        # Traefik checks this itself and stops sending requests to a server that fails it.
+        healthCheck:
+          path: /api/v1/health
+          interval: 10s
+          timeout: 3s
+    notification:
+      loadBalancer:
+        servers:
+          - url: http://notification:8000
+        healthCheck:
+          path: /api/v1/health
+          interval: 10s
+          timeout: 3s

@@ -9,8 +9,9 @@ from app.models.authorisation import (
     AuthoriserGroup,
     AuthoriserGroupMember,
 )
-from app.models.candidate import Candidate
-from app.models.events import OutboxEvent
+from app.models.application import Application, ApplicationStatus, ApplicationStatusCode
+from app.models.candidate import Candidate, CandidateSource
+from app.models.events import OutboxEvent, ProcessedEvent
 from app.models.job import (
     Job,
     JobAuthorisationHistory,
@@ -44,7 +45,11 @@ __all__ = [
     "Authoriser",
     "AuthoriserGroup",
     "AuthoriserGroupMember",
+    "Application",
+    "ApplicationStatus",
+    "ApplicationStatusCode",
     "Candidate",
+    "CandidateSource",
     "Job",
     "JobAuthorisationHistory",
     "JobQuestionAnswer",
@@ -52,6 +57,7 @@ __all__ = [
     "JobSelectionCriteria",
     "JobStatus",
     "OutboxEvent",
+    "ProcessedEvent",
     "Question",
     "QuestionCategory",
     "QuestionGroup",

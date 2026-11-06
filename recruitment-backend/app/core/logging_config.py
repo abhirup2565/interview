@@ -39,7 +39,7 @@ _STANDARD_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None)))
 _CONTEXT_FIELDS = ("request_id", "employee_id")
 
 # Libraries that are too chatty at INFO.
-_QUIET_LOGGERS = ("multipart", "watchfiles", "httpx", "httpcore", "urllib3", "requests")  # the last two: the OTLP exporter's HTTP calls
+_QUIET_LOGGERS = ("multipart", "watchfiles", "httpx", "httpcore", "urllib3", "requests", "pika")  # urllib3/requests: the OTLP exporter; pika: RabbitMQ connection details
 
 
 class RequestContextFilter(logging.Filter):

@@ -1,3 +1,3 @@
-from app.models.candidate.candidate import Candidate
+from app.models.candidate.candidate import Candidate, CandidateSource
 
-__all__ = ["Candidate"]
+__all__ = ["Candidate", "CandidateSource"]

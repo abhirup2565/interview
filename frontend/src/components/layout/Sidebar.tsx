@@ -42,6 +42,19 @@ const icons = {
       <path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3h3A1.5 1.5 0 0 1 13 4.5V6M2.5 10.5h15" />
     </svg>
   ),
+  candidates: (
+    <svg {...iconProps} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+      <circle cx="7.5" cy="9" r="2" />
+      <path d="M4.8 14c.5-1.5 1.5-2.3 2.7-2.3s2.2.8 2.7 2.3M12 8h3M12 11h3" />
+    </svg>
+  ),
+  mail: (
+    <svg {...iconProps} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="4.5" width="15" height="11" rx="2" />
+      <path d="m3 5.5 7 5.5 7-5.5" />
+    </svg>
+  ),
   questions: (
     <svg {...iconProps} strokeLinecap="round" strokeLinejoin="round">
       <circle cx="10" cy="10" r="7.5" />
@@ -75,6 +88,8 @@ const navItems = [
   { to: '/users', label: 'Users', icon: icons.users, end: false },
   { to: '/role-assignment', label: 'Role assignment', icon: icons.roles, end: false },
   { to: '/jobs', label: 'Jobs', icon: icons.jobs, end: false },
+  { to: '/candidates', label: 'Candidates', icon: icons.candidates, end: false },
+  { to: '/incoming-mails', label: 'Incoming mails', icon: icons.mail, end: false },
   { to: '/question-bank', label: 'Question bank', icon: icons.questions, end: false },
   { to: '/resume-criteria', label: 'Resume criteria', icon: icons.resume, end: false },
   { to: '/approvals', label: 'Approvals', icon: icons.approvals, end: false, badge: 'inbox' as const },

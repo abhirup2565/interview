@@ -7,6 +7,9 @@ import { SignInPage } from '@/features/auth/pages/SignInPage'
 import { ApprovalSetupPage } from '@/features/authorisation/pages/ApprovalSetupPage'
 import { ApprovalsPage } from '@/features/authorisation/pages/ApprovalsPage'
 import { RequestDetailPage } from '@/features/authorisation/pages/RequestDetailPage'
+import { CandidateDetailPage } from '@/features/candidates/pages/CandidateDetailPage'
+import { CandidatesPage } from '@/features/candidates/pages/CandidatesPage'
+import { InboundEmailsPage } from '@/features/candidates/pages/InboundEmailsPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 import { JobDetailPage } from '@/features/jobs/pages/JobDetailPage'
 import { JobsPage } from '@/features/jobs/pages/JobsPage'
@@ -35,6 +38,9 @@ export const router = createBrowserRouter([
       { path: '/jobs', element: <JobsPage /> },
       { path: '/jobs/new', element: <NewJobPage /> },
       { path: '/jobs/:jobId', element: <JobDetailPage /> },
+      { path: '/candidates', element: <CandidatesPage /> },
+      { path: '/candidates/:candidateId', element: <CandidateDetailPage /> },
+      { path: '/incoming-mails', element: <InboundEmailsPage /> },
       { path: '/question-bank', element: <QuestionBankPage /> },
       { path: '/resume-criteria', element: <ResumeCriteriaPage /> },
     ],

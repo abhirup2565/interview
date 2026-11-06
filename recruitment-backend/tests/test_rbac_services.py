@@ -34,7 +34,7 @@ def setup(users, rbac):
     user = users.create_user("Alice", "E1", "password-1")
     role = rbac.create_role("RECRUITER")
     action = rbac.create_action("READ")
-    resource = rbac.create_resource("CANDIDATE", "Candidates")
+    resource = rbac.create_resource("INTERVIEW_SLOT", "Interview slots")
     return user, role, action, resource
 
 
@@ -217,10 +217,10 @@ def test_seed_sql_files_are_idempotent(rbac):
     run_seed_files("role_access", "user")
 
     assert len(rbac.actions.list_all()) == 5
-    assert len(rbac.resources.list_all()) == 18
+    assert len(rbac.resources.list_all()) == 21
     admin = rbac.get_role_by_name("ADMIN")
     assert admin.created_by == "SYSTEM" and admin.created_at is not None
-    assert len(rbac.list_permissions(admin.id)) == 73
+    assert len(rbac.list_permissions(admin.id)) == 85
     assert [m.role_id for m in rbac.get_user_roles("EMP001")] == [admin.id]
 
 

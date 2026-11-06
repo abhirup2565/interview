@@ -61,8 +61,8 @@ def test_factory_builds_the_configured_backend(tmp_path):
     storage = DocumentStorageFactory.create(local)
     assert isinstance(storage, LocalDocumentStorage) and storage.root == tmp_path.resolve()
 
-    with pytest.raises(ValueError, match="Unknown DOCUMENT_STORAGE_BACKEND 's3'"):
-        DocumentStorageFactory.create(settings.model_copy(update={"DOCUMENT_STORAGE_BACKEND": "s3"}))
+    with pytest.raises(ValueError, match="Unknown DOCUMENT_STORAGE_BACKEND 'gcs'"):
+        DocumentStorageFactory.create(settings.model_copy(update={"DOCUMENT_STORAGE_BACKEND": "gcs"}))
 
     # A new backend is one register() call; services don't change.
     class MemoryStorage(LocalDocumentStorage):
