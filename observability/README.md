@@ -19,7 +19,7 @@ Where we are going:
 ```
 
 Steps: **1. Python logging** · **2. Backend in Docker** · **3. Metrics** · **4. Grafana** ·
-**5. Collector + Loki** · 6. Traces + Tempo · 7. Connecting the three
+**5. Collector + Loki** · **6. Traces + Tempo** · **7. Connecting the three**
 
 Questions asked along the way, with their answers, are at the end:
 [Questions and answers](#questions-and-answers).
@@ -40,7 +40,7 @@ Questions asked along the way, with their answers, are at the end:
 From the repo root (`hr-recruitment`):
 
 ```bash
-docker compose up -d        # backend, collector, Loki, Prometheus, Grafana, in the background
+docker compose up -d        # backend, collector, Loki, Tempo, Prometheus, Grafana, in the background
 docker compose ps           # backend should say (healthy); the others "Up"
 ```
 
@@ -61,6 +61,7 @@ npm run dev
 | Prometheus | http://localhost:9090 | – |
 | Raw metrics | http://localhost:8000/metrics | – |
 | Loki (API only; browse logs in Grafana) | http://localhost:3100/ready | – |
+| Tempo (API only; browse traces in Grafana) | http://localhost:3200/ready | – |
 
 ### Everyday commands (from the repo root)
 
@@ -622,6 +623,233 @@ To send logs from a backend running locally (uvicorn), set `OTEL_ENABLED=true` i
 
 ---
 
+## Step 6 – Traces in Tempo
+
+### What a trace adds
+
+- **Metrics** say `POST /jobs/{job_id}/hold` has a p95 of 70 ms.
+- **Logs** say the hold happened, who did it and the response status.
+- **A trace** shows **where the 70 ms went** inside that one request.
+
+A real trace from this app, holding job JOB-2026-0011:
+
+```
+POST /api/v1/jobs/{job_id}/hold ............................ 63.8 ms   ← one span per request (FastAPI)
+├─ SELECT user_sessions  0.8 ms                                          ← auth middleware: session valid?
+├─ SELECT users / actions / resources / user_role_mappings / role_permissions   ← permission check
+├─ job.hold ............................................... 36.5 ms   ← our span (@traced in JobService)
+│    attributes: job.id=21, job.code=JOB-2026-0011, job.version=1
+│    event: job.status_changed {from_status: PUBLISHED, to_status: ON_HOLD}
+│  ├─ SELECT jobs … FOR UPDATE   1.6 ms                                  ← one span per SQL query
+│  ├─ SELECT job_selection_criteria / job_resume_criteria / job_statuses / …
+│  ├─ INSERT outbox_events       1.7 ms
+│  └─ UPDATE jobs                1.9 ms
+└─ SELECT selection_criteria ×3, …                                       ← building the response
+```
+
+That last line is a real finding: `selection_criteria` is loaded once per criterion while
+the response is built (the "N+1 queries" pattern). Only a trace shows that.
+
+### The words
+
+| Word | Meaning |
+|---|---|
+| **Trace** | Everything that happened for one request; all its spans share one **trace id** (32 hex characters). |
+| **Span** | One step: a name, a start, a duration, a parent. |
+| **Parent / child** | `job.hold` is a child of the request span; the SQL spans are children of `job.hold`. That makes the tree. |
+| **Root span** | The first span, with no parent: here, the HTTP request. |
+| **Span kind** | SERVER (we answered a request), CLIENT (we called something, e.g. the database), INTERNAL (our own step). |
+| **Attributes** | Key/values on a span: `job.code`, `http.route`, `db.query.text`. |
+| **Events** | Timestamped marks inside a span: `job.status_changed`; an error records an `exception` event. |
+| **Status** | OK, or ERROR (e.g. a failed submit: the span is red and holds the exception). |
+
+### How the spans are made
+
+| Spans | Made by | Code |
+|---|---|---|
+| One per HTTP request | OTel's FastAPI instrumentation | `FastAPIInstrumentor.instrument_app(...)` in `instrument_app()` |
+| One per SQL query | SQLAlchemy events, our own hooks | `instrument_engine()` in `app/core/telemetry.py` |
+| Job operations | our decorator | `@traced("job.publish")` on `JobService` methods |
+| Job details + status event | `record_job_event()` | `set_span_attributes(...)`, `add_event("job.status_changed")` |
+| Outbox deliveries | the dispatcher | `outbox.dispatch` → `outbox.deliver <event type>` |
+
+How does a SQL query know its parent? The current span is kept in a **context variable**,
+exactly like the request id from step 1. Starting a span makes it current; anything started
+inside it, even in the thread pool, becomes its child.
+
+Why our own SQL hooks? OTel's SQLAlchemy instrumentation doesn't support SQLAlchemy 2.1 yet
+(it silently does nothing). `instrument_engine()` does the same job in about 30 lines:
+`before_cursor_execute` starts a span, `after_cursor_execute` ends it, `handle_error` marks
+it failed. The SQL text keeps its placeholders (`%(job_id)s`), never the values.
+
+### Sampling: which traces to keep
+
+The outbox loop checks for events every 2 s. Each check is one SQL query with no request
+around it, so it would become its own one-span trace: about 43,000 a day, all the same.
+
+The **sampler** (`SkipBackgroundQueries` inside `ParentBased`) decides when a trace
+starts:
+
+- a trace that would **start** with a database query (CLIENT span, no parent) is dropped
+- everything else is kept
+- a span inside an existing trace follows its parent, so queries made during a request are
+  always kept
+
+The dispatcher also starts an `outbox.dispatch` span only when there are events, so real
+deliveries are traced.
+
+Production systems usually sample by percentage (e.g. keep 10% of traces) or keep all slow
+or failed ones. This app keeps everything except the background checks, which is right for
+learning.
+
+### Where traces go
+
+```
+backend: BatchSpanProcessor → OTLPSpanExporter ── POST :4318/v1/traces ──▶ otel-collector
+otel-collector: traces pipeline  otlp → memory_limiter → batch → otlp/tempo ── gRPC :4317 ──▶ tempo
+tempo: WAL → blocks (Parquet files) on the tempo-data volume, 7 days   ◀── Grafana (TraceQL)
+```
+
+The same Collector, a second pipeline. The backend didn't learn about Tempo: it only sends
+OTLP to the collector, like its logs.
+
+### TraceQL
+
+```traceql
+{resource.service.name="recruitment-backend"}                                # all traces of the service
+{resource.service.name="recruitment-backend" && kind=server && duration > 100ms}   # slow requests
+{name="job.publish"}                                                          # traces with a publish
+{span.job.code="JOB-2026-0011"}                                               # everything that touched one job
+{status=error}                                                                # traces with a failed span
+{name=~"SELECT.*" && duration > 10ms}                                         # slow queries
+```
+
+`resource.` = attributes of the sender, `span.` = attributes of a span; `name`, `kind`,
+`duration`, `status` are built in.
+
+### Try it
+
+1. Use the app: open a job, put a published one on hold, try to submit an incomplete draft.
+2. Grafana dashboard → **Traces (Tempo)** at the bottom: *Recent requests* and *Job
+   operations*. Click a trace id.
+3. In the trace view, the bars show when each span started and how long it took. Click a
+   span to see its attributes and events; a failed submit shows the exception.
+4. **Explore** → **Tempo** → *Search* or *TraceQL*, e.g. `{span.job.code="JOB-2026-0011"}`.
+
+In step 7 every log line gets its trace id, so you can jump from a log line to its trace
+and back.
+
+---
+
+## Step 7 – Connecting the three signals
+
+### Why connect them
+
+Each signal answers one question well; an investigation needs all three, in this order:
+
+1. **Metrics** notice *that* something is wrong: "p99 latency jumped at 11:44".
+2. **Traces** show *where* in one slow request the time went: "45 ms in job.hold".
+3. **Logs** say *what* happened there: "Job JOB-2026-0011: PUBLISHED -> ON_HOLD, by EMP002".
+
+Without links you copy timestamps between three tools and guess. With them you click. The
+glue is one value: the **trace id**.
+
+```
+           exemplar (trace_id on a histogram bucket)
+ metrics ─────────────────────────────────────────▶ trace (Tempo)
+                                                    │  ▲
+                        "Logs for this span"        │  │ "View trace" (trace_id field)
+                    (query Loki by trace_id)        ▼  │
+                                                    logs (Loki)
+```
+
+### 1. The trace id on every log line
+
+- **Logs sent to Loki over OTLP** already carried it: OTel's log handler attaches the current
+  span to each record, and Loki stores `trace_id` and `span_id` as structured metadata.
+- **The JSON lines on stdout** now carry it too: `JsonFormatter` reads the current span
+  (`app/core/logging_config.py`):
+
+```json
+{"message": "Job JOB-2026-0011 v1: PUBLISHED -> ON_HOLD", "request_id": "step7-hold",
+ "trace_id": "b251a335d66606f438eaf74caff118c4", "span_id": "fdd6e6c76ca428b7", ...}
+```
+
+`request_id` and `trace_id` look alike but differ: the request id is ours (one per HTTP
+request, readable, returned to the caller); the trace id is OTel's (one per trace, which
+can cover more than one request or service).
+
+### 2. Exemplars: from a chart to a trace
+
+A histogram only stores counts per bucket, so a slow point on the latency chart can't say
+*which* request was slow. An **exemplar** fixes that: when a request is observed, its bucket
+also remembers the trace id of a recent request that landed there.
+
+```python
+# app/core/metrics.py – observe_request()
+HTTP_DURATION.labels(method, route).observe(duration_seconds, exemplar={"trace_id": "8b8979a6…"})
+```
+
+On `/metrics` it appears after the bucket, in the **OpenMetrics** format:
+
+```
+http_request_duration_seconds_bucket{le="0.05",method="GET",route="/jobs"} 12.0 # {trace_id="8b8979a6…"} 0.0424 1793945089.86
+```
+
+What makes it work end to end:
+
+| Where | What |
+|---|---|
+| `metrics_endpoint()` | Answers in OpenMetrics when Prometheus asks for it (its `Accept` header); the classic text format has no exemplars |
+| `docker-compose.yml` | Prometheus runs with `--enable-feature=exemplar-storage` |
+| Prometheus data source | `exemplarTraceIdDestinations`: a `trace_id` opens that trace in Tempo |
+| Latency panels | `"exemplar": true` on their queries: they draw the exemplars as dots |
+
+Only traces that were kept (sampled) are used as exemplars, so every dot opens a real trace.
+
+### 3. From a trace to its logs, and back
+
+Both links are set in `observability/grafana/provisioning/datasources/datasources.yaml`:
+
+- **Tempo → Loki** (`tracesToLogsV2`): every span gets a **Logs for this span** button, which
+  runs `{service_name="recruitment-backend"} | trace_id="<this trace>"` in Loki, a minute
+  either side of the span.
+- **Loki → Tempo** (`derivedFields`): a log line's `trace_id` field becomes a **View trace**
+  link.
+
+(In that file `$$` means a literal `$`: Grafana would otherwise treat `${...}` as an
+environment variable.)
+
+### 4. Following an event across the outbox
+
+So far a request's trace ended when the response was sent. The outbox dispatcher delivered
+its events a moment later, in a separate trace, so "what did this request cause?" had no
+answer. Now:
+
+1. `record_event()` (`app/events/outbox.py`) writes the current trace context into the event
+   envelope, as the standard W3C header:
+   `"trace_context": {"traceparent": "00-b251a335…-fdd6e6c7…-01"}`
+   (version – trace id – parent span id – flags; `01` = sampled).
+2. The dispatcher reads it back (`propagate.extract`) and starts the `outbox.deliver …` span
+   **inside that trace**, with a *link* to its own dispatch run.
+
+The hold trace now contains the request, `job.hold`, its SQL, and, about a second later,
+`outbox.deliver job.status_changed` and everything the observers did. The dispatcher's log
+line for the event carries the same trace id, so it shows up under "Logs for this span"
+too.
+
+This is exactly how a trace will cross services later: the envelope (or a RabbitMQ message
+header) carries `traceparent`, and the receiving service continues the trace.
+
+### Try it: one investigation, start to finish
+
+1. Dashboard → **Latency percentiles**: hover a dot (exemplar) → **Query with Tempo**.
+2. In the trace, find the slow span. Click it → **Logs for this span**.
+3. In the logs, expand a line → **View trace** brings you back.
+4. Or start from a problem: **Warnings and errors** panel → expand a line → **View trace**.
+
+---
+
 ## Questions and answers
 
 ### Step 1 – logging
@@ -981,9 +1209,10 @@ serves a different question. Neither reads the other: Prometheus never reads log
 never feed metrics. A typical investigation uses both: Grafana shows "publish errors
 jumped at 10:05" (metrics), and the logs from 10:05 show which jobs and which error.
 
-Today, logs are only in `docker compose logs`. Step 5 sends them to Loki, so Grafana can
-show them next to the charts. Step 7 adds a shared trace id, so you can jump from a bar on
-the chart to its logs and its trace.
+Since steps 5–7 the picture is complete: logs also go to Loki (searchable in Grafana next
+to the charts), the request is traced in Tempo, and all three share the trace id, so you
+can jump from the latency chart to the trace of a slow request, and from the trace to its
+log lines and back. The job's outbox event is delivered inside the same trace.
 
 **6. Every file involved**
 

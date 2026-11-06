@@ -1,10 +1,8 @@
 # Everything that runs in Docker, started together with:  docker compose up -d --build
 #
-#   backend ──logs (OTLP)──▶ otel-collector ──▶ loki ─┐
-#      ▲                                               ├──▶ grafana
-#      └──── /metrics ◀── prometheus ─────────────────┘
-#
-# Tempo (traces) joins in step 6.
+#   backend ──logs, traces (OTLP)──▶ otel-collector ─┬─▶ loki  (logs)   ─┐
+#      ▲                                           └─▶ tempo (traces) ─┼──▶ grafana
+#      └──── /metrics ◀── prometheus ─────────────────────────────────┘
 #
 # ${NAME} values come from the .env file next to this one (not committed; copy .env.example).
 
@@ -34,7 +32,7 @@ services:
     depends_on: [otel-collector]
     restart: unless-stopped
 
-  # Step 5: receives logs (and in step 6 traces) over OTLP and forwards them to storage.
+  # Step 5–6: receives logs and traces over OTLP and forwards them to Loki and Tempo.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.128.0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
@@ -44,7 +42,7 @@ services:
       - "4317:4317"   # OTLP over gRPC  } published so an app running outside Docker
       - "4318:4318"   # OTLP over HTTP  } (e.g. uvicorn locally) can send here too
     networks: [observability]
-    depends_on: [loki]
+    depends_on: [loki, tempo]
     restart: unless-stopped
 
   # Step 5: stores logs; Grafana queries it with LogQL. API: http://localhost:3100
@@ -59,6 +57,18 @@ services:
     networks: [observability]
     restart: unless-stopped
 
+  # Step 6: stores traces; Grafana searches them with TraceQL. API: http://localhost:3200
+  tempo:
+    image: grafana/tempo:2.8.1
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    networks: [observability]
+    restart: unless-stopped
+
   # Step 3: reads backend:8000/metrics every 15 s and stores the numbers over time.
   # UI: http://localhost:9090
   prometheus:
@@ -68,6 +78,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=7d   # keep a week of data
       - --web.enable-lifecycle             # lets `curl -X POST localhost:9090/-/reload` re-read the config
+      - --enable-feature=exemplar-storage  # keep the trace ids attached to histogram buckets (step 7)
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro  # our config, read-only
       - prometheus-data:/prometheus                                       # its stored data
@@ -86,6 +97,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_AUTH_ANONYMOUS_ENABLED: "true"          # local learning setup: anyone may view...
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer         # ...but not change anything
+      GF_USERS_VIEWERS_CAN_EDIT: "true"          # viewers may use Explore and try panel edits (not save them)
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/recruitment-backend.json
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -97,7 +109,7 @@ services:
     ports:
       - "3000:3000"
     networks: [observability]
-    depends_on: [prometheus, loki]
+    depends_on: [prometheus, loki, tempo]
     restart: unless-stopped
 
 volumes:
@@ -106,6 +118,7 @@ volumes:
   prometheus-data:
   grafana-data:
   loki-data:
+  tempo-data:
 
 networks:
   # A private network for these containers: they reach each other by service name

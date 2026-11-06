@@ -21,6 +21,8 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from opentelemetry import trace
+
 from app.core.config import settings
 from app.core.context import get_current_employee_id, get_current_request
 
@@ -75,6 +77,12 @@ class JsonFormatter(logging.Formatter):
             value = getattr(record, field, None)
             if value is not None:
                 line[field] = value
+        # The trace this line belongs to (step 7): the same ids Tempo stores, so a line can be
+        # matched to its trace. (Logs sent over OTLP carry them natively.)
+        span = trace.get_current_span().get_span_context()
+        if span.is_valid:
+            line["trace_id"] = format(span.trace_id, "032x")
+            line["span_id"] = format(span.span_id, "016x")
         # Extra fields, e.g. extra={"job_id": 5} → "job_id": 5
         for key, value in vars(record).items():
             if key not in _STANDARD_ATTRS and key not in _CONTEXT_FIELDS and not key.startswith("_"):

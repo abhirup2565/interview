@@ -1,8 +1,9 @@
 # OpenTelemetry Collector: receives telemetry from the services, processes it and sends it
 # to the right storage. Every pipeline is: receivers → processors → exporters.
 #
-#   backend ──OTLP/HTTP :4318──▶ [otlp receiver] → [memory_limiter → batch] → [otlphttp/loki] ──▶ Loki
-#                                                                           → [debug]        ──▶ collector's own stdout
+#   backend ──OTLP/HTTP :4318──▶ [otlp receiver] ─┬─ logs:   [memory_limiter → batch] → [otlphttp/loki] ──▶ Loki
+#                                                  └─ traces: [memory_limiter → batch] → [otlp/tempo]    ──▶ Tempo
+#                                                    (both also → [debug] ──▶ the collector's own output)
 #
 # Services only know "send OTLP to the collector". Where the data ends up (Loki today,
 # something else tomorrow) is decided here, without changing any service.
@@ -26,6 +27,10 @@ processors:
 exporters:
   otlphttp/loki:                # Loki 3 accepts OTLP directly at /otlp
     endpoint: http://loki:3100/otlp
+  otlp/tempo:                   # Tempo receives OTLP over gRPC
+    endpoint: tempo:4317
+    tls:
+      insecure: true            # plain connection inside the Docker network
   debug:                        # prints a one-line summary of each batch: handy while learning
     verbosity: basic
 
@@ -40,6 +45,10 @@ service:
       receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [otlphttp/loki, debug]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo, debug]
   telemetry:
     logs:
       level: info

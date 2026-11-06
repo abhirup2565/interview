@@ -1,14 +1,14 @@
 {
   "uid": "recruitment-backend",
   "title": "Recruitment backend",
-  "description": "RED metrics, latency, business events, process health and logs of the recruitment backend.",
+  "description": "RED metrics, latency, business events, process health, logs and traces of the recruitment backend.",
   "tags": [
     "recruitment",
     "backend"
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 4,
+  "version": 7,
   "editable": true,
   "refresh": "10s",
   "time": {
@@ -634,7 +634,7 @@
       "type": "timeseries",
       "id": 12,
       "title": "Latency percentiles (all routes)",
-      "description": "p50 = typical request, p95/p99 = the slow tail. Averages would hide the slow tail.",
+      "description": "p50 = typical request, p95/p99 = the slow tail. Averages would hide the slow tail. Dots are exemplars: click one to open a trace of a request with that latency.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -655,7 +655,8 @@
           "expr": "histogram_quantile(0.5, sum by (le) (rate(http_request_duration_seconds_bucket{route=~\"$route\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
-          "instant": false
+          "instant": false,
+          "exemplar": true
         },
         {
           "datasource": {
@@ -666,7 +667,8 @@
           "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{route=~\"$route\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
-          "instant": false
+          "instant": false,
+          "exemplar": true
         },
         {
           "datasource": {
@@ -677,7 +679,8 @@
           "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{route=~\"$route\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
-          "instant": false
+          "instant": false,
+          "exemplar": true
         }
       ],
       "fieldConfig": {
@@ -719,7 +722,7 @@
       "type": "timeseries",
       "id": 13,
       "title": "p95 latency by route",
-      "description": "Slowest endpoints first in the legend.",
+      "description": "Slowest endpoints first in the legend. Dots are exemplars: click one to open a trace of a request with that latency.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -740,7 +743,8 @@
           "expr": "histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{route=~\"$route\"}[$__rate_interval])))",
           "legendFormat": "{{route}}",
           "range": true,
-          "instant": false
+          "instant": false,
+          "exemplar": true
         }
       ],
       "fieldConfig": {
@@ -1302,6 +1306,91 @@
         "prettifyLogMessage": false
       },
       "id": 24
+    },
+    {
+      "type": "row",
+      "title": "Traces (Tempo)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 59
+      },
+      "panels": [],
+      "id": 25
+    },
+    {
+      "type": "table",
+      "title": "Recent requests",
+      "description": "The latest traced requests with their duration. Click a trace id to open it. Add e.g. '&& duration > 100ms' to the query to see only slow ones.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 60
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{resource.service.name=\"recruitment-backend\" && kind=server}",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 26
+    },
+    {
+      "type": "table",
+      "title": "Job operations",
+      "description": "Traces with a job operation (job.submit, job.publish, ...). Click a trace id to open it.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 60
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{resource.service.name=\"recruitment-backend\" && name=~\"job[.].*\"}",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 27
     }
   ]
 }

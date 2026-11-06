@@ -1,0 +1,36 @@
+# Tempo: stores traces and finds them again (by trace id, or with TraceQL searches).
+# A single process with local disk storage: fine for one machine, not for production.
+#
+# Like Loki, Tempo keeps storage cheap by not indexing everything: traces are written to
+# blocks (compressed, columnar "Parquet" files), and searches scan those blocks.
+
+stream_over_http_enabled: true   # lets Grafana stream search results
+
+server:
+  http_listen_port: 3200          # Grafana queries here
+  log_level: warn
+
+distributor:                      # the entry point: receives spans
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317  # the collector sends here (OTLP over gRPC)
+
+ingester:
+  max_block_duration: 5m          # write a block at least every 5 min (small setup, fast feedback)
+
+compactor:
+  compaction:
+    block_retention: 168h         # keep 7 days
+
+storage:
+  trace:
+    backend: local                # blocks on the tempo-data volume
+    wal:
+      path: /var/tempo/wal        # recent spans, written first for crash safety
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

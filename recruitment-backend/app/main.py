@@ -14,7 +14,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import setup_logging
 from app.core.metrics import METRICS_PATH, metrics_endpoint, register_collectors
 from app.core.request_logging import REQUEST_ID_HEADER, RequestLogMiddleware
-from app.core.telemetry import setup_telemetry, shutdown_telemetry
+from app.core.telemetry import instrument_app, setup_telemetry, shutdown_telemetry
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.routes import api_router
 from app.services.job import job_approval_observer
@@ -74,6 +74,7 @@ def create_app() -> FastAPI:
     register_collectors()
     app.add_route(METRICS_PATH, metrics_endpoint, methods=["GET"], include_in_schema=False)
     app.include_router(api_router, prefix=settings.API_PREFIX)
+    instrument_app(app, engine)  # a span per request and per SQL query (if OTEL_ENABLED)
     return app
 
 

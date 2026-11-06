@@ -10,11 +10,13 @@ import logging
 from collections.abc import Callable
 from typing import Protocol
 
+from opentelemetry import propagate, trace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit_mixin import utc_now
 from app.core.metrics import OUTBOX_DELIVERIES
+from app.core import telemetry
 from app.events.contracts import EventEnvelope
 from app.models.events.outbox_event import OutboxEvent, OutboxStatus
 
@@ -81,16 +83,30 @@ class OutboxDispatcher:
                 .with_for_update(skip_locked=True)
             ).all()
 
-            blocked: set[tuple[str, str]] = set()
-            for row in rows:
-                aggregate = (row.aggregate_type, row.aggregate_id)
-                if aggregate in blocked:
-                    continue
-                if self._deliver(row):
-                    delivered += 1
-                elif row.status == OutboxStatus.PENDING:
-                    blocked.add(aggregate)
-            db.commit()
+            if not rows:  # nothing to do: no trace (see SkipBackgroundQueries in telemetry.py)
+                return 0
+
+            # A trace for this run: one span per event, the observers' work inside it.
+            with telemetry.tracer.start_as_current_span("outbox.dispatch", attributes={"outbox.events": len(rows)}):
+                blocked: set[tuple[str, str]] = set()
+                for row in rows:
+                    aggregate = (row.aggregate_type, row.aggregate_id)
+                    if aggregate in blocked:
+                        continue
+                    # The delivery continues the trace of the request that recorded the event,
+                    # and links back to this dispatch run.
+                    origin = (row.payload or {}).get("trace_context")
+                    with telemetry.tracer.start_as_current_span(
+                        f"outbox.deliver {row.event_type}",
+                        context=propagate.extract(origin) if origin else None,
+                        links=[trace.Link(trace.get_current_span().get_span_context())],
+                        attributes={"event.id": str(row.event_id), "event.type": row.event_type},
+                    ):
+                        if self._deliver(row):
+                            delivered += 1
+                        elif row.status == OutboxStatus.PENDING:
+                            blocked.add(aggregate)
+                db.commit()
         return delivered
 
     def _deliver(self, row: OutboxEvent) -> bool:

@@ -26,3 +26,7 @@ class EventEnvelope(BaseModel):
     occurred_at: datetime = Field(default_factory=_utc_now)
     source: str = EVENT_SOURCE
     payload: dict[str, Any]
+    # W3C trace context ({"traceparent": "00-<trace id>-<span id>-01"}) of the request that
+    # recorded the event. Whoever handles the event continues that trace, so one trace shows
+    # the request *and* what its events caused, even in another service.
+    trace_context: dict[str, str] | None = None

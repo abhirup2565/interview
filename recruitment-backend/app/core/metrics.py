@@ -20,7 +20,9 @@ python_gc_* metrics on its own.
 
 import logging
 
-from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Gauge, Histogram, generate_latest
+from opentelemetry import trace
+from prometheus_client import REGISTRY, Counter, Gauge, Histogram
+from prometheus_client.exposition import choose_encoder
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 from sqlalchemy import func, select
@@ -97,9 +99,19 @@ def route_template(scope: Scope) -> str:
     return getattr(route, "path", None) or UNMATCHED_ROUTE
 
 
+def current_trace_exemplar() -> dict[str, str] | None:
+    """{"trace_id": ...} of the current (kept) trace, to attach to an observation."""
+    span = trace.get_current_span().get_span_context()
+    if span.is_valid and span.trace_flags.sampled:
+        return {"trace_id": format(span.trace_id, "032x")}
+    return None
+
+
 def observe_request(method: str, route: str, status: int, duration_seconds: float) -> None:
     HTTP_REQUESTS.labels(method, route, str(status)).inc()
-    HTTP_DURATION.labels(method, route).observe(duration_seconds)
+    # Exemplar (step 7): the bucket also remembers one recent trace id that landed in it, so
+    # a slow point on the latency chart can open an example trace of that slow request.
+    HTTP_DURATION.labels(method, route).observe(duration_seconds, exemplar=current_trace_exemplar())
 
 
 class OutboxCollector(Collector):
@@ -138,5 +150,7 @@ def register_collectors() -> None:
 
 
 def metrics_endpoint(request: Request) -> Response:
-    """GET /metrics in Prometheus' text format."""
-    return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+    """GET /metrics. Prometheus asks for the OpenMetrics format (Accept header), which is the
+    one that includes exemplars; a browser or curl gets the classic text format."""
+    encoder, content_type = choose_encoder(request.headers.get("accept"))
+    return Response(encoder(REGISTRY), media_type=content_type)

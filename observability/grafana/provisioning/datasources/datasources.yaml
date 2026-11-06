@@ -1,5 +1,10 @@
 # Data sources Grafana creates on start-up ("provisioning"): the same every time,
 # kept in git, no clicking. Grafana only *reads* these; it stores no metrics itself.
+#
+# Step 7 links them through the trace id:
+#   metric point --exemplar--> trace (Tempo) --"Logs for this span"--> log lines (Loki)
+#   log line --trace_id field--> trace (Tempo)
+# ($$ is a literal $ here: Grafana would otherwise read ${...} as an environment variable.)
 apiVersion: 1
 
 datasources:
@@ -11,7 +16,10 @@ datasources:
     isDefault: true
     editable: false            # change it here, not in the UI
     jsonData:
-      timeInterval: 15s        # = Prometheus' scrape_interval; used for $__rate_interval
+      timeInterval: 15s        # = Prometheus' scrape_interval; used for $$__rate_interval
+      exemplarTraceIdDestinations:   # an exemplar's trace_id opens that trace in Tempo
+        - name: trace_id
+          datasourceUid: tempo
 
   - name: Loki
     uid: loki
@@ -21,3 +29,26 @@ datasources:
     editable: false
     jsonData:
       maxLines: 1000           # most lines one query returns
+      derivedFields:           # a log line's trace_id field becomes a link to the trace
+        - name: Trace
+          matcherType: label       # read a structured-metadata field...
+          matcherRegex: trace_id   # ...called trace_id
+          datasourceUid: tempo
+          url: "$${__value.raw}"   # the query in Tempo: the trace id itself
+          urlDisplayLabel: View trace
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      tracesToLogsV2:          # a span gets a "Logs for this span" button
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"  # search a little around the span's time
+        spanEndTimeShift: "1m"
+        customQuery: true
+        query: '{service_name="recruitment-backend"} | trace_id="$${__trace.traceId}"'
+      nodeGraph:
+        enabled: true          # draw the spans as a graph of calls

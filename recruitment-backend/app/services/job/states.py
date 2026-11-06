@@ -16,13 +16,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable
 
+from opentelemetry import trace
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit_mixin import utc_now
 from app.core.context import get_current_employee_id
-from app.core.metrics import JOB_STATUS_CHANGES
 from app.core.exceptions import BadRequestException
+from app.core.metrics import JOB_STATUS_CHANGES
+from app.core.telemetry import set_span_attributes
 from app.events import record_event
 from app.models.authorisation import AuthorisationStatus
 from app.models.job import Job, JobAuthorisationHistory, JobStatus, JobStatusCode
@@ -95,6 +97,12 @@ def record_job_event(db: Session, job: Job, before: str | None, reason: str | No
         ),
     )
     JOB_STATUS_CHANGES.labels(before or "NEW", job.status.code).inc()
+    # Trace: the job on the current span (e.g. job.publish), and the change as a span event
+    # (a timestamped mark inside the span).
+    set_span_attributes(**{"job.id": job.id, "job.code": job.job_code, "job.version": job.version})
+    trace.get_current_span().add_event(
+        "job.status_changed", {"from_status": before or "NEW", "to_status": job.status.code}
+    )
     # Written inside the transaction: if it rolls back, the change didn't happen (the error is logged too).
     logger.info(
         "Job %s v%s: %s -> %s",

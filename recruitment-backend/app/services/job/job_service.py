@@ -9,6 +9,7 @@ from app.core.audit_mixin import utc_now
 from app.core.config import settings
 from app.core.database import transaction
 from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
+from app.core.telemetry import traced
 from app.models.authorisation import AuthorisationStatus, AuthorisationTemplate
 from app.models.job import (
     Job,
@@ -106,6 +107,7 @@ class JobService:
 
     # ---------- Creating and editing (draft only) ----------
 
+    @traced("job.create")
     def create_job(
         self,
         *,
@@ -151,6 +153,7 @@ class JobService:
             record_job_event(self.db, job, None)
         return job
 
+    @traced("job.update")
     def update_job(self, job_id: int, **changes: Any) -> Job:
         """Change a draft's fields. Changing a group drops the job's rows that don't belong to the new one
         (answers for the question group, expected answers for the resume criteria group)."""
@@ -195,6 +198,7 @@ class JobService:
         self.db.refresh(job)
         return job
 
+    @traced("job.set_selection_criteria")
     def set_selection_criteria(self, job_id: int, items: list[CriteriaInput]) -> Job:
         """Replace the draft's criteria. Fields that don't apply to a criterion's type are cleared."""
         ids = [item.selection_criteria_id for item in items]
@@ -216,6 +220,7 @@ class JobService:
         self.db.refresh(job)
         return job
 
+    @traced("job.set_resume_criteria")
     def set_resume_criteria(self, job_id: int, items: list[ResumeCriteriaInput]) -> Job:
         """Replace the draft's expected answers for its resume criteria group.
         Each item must be a criterion of the job's group; some may be left for later."""
@@ -249,6 +254,7 @@ class JobService:
 
     # ---------- Job description file ----------
 
+    @traced("job.upload_jd")
     def upload_jd(self, job_id: int, stream: BinaryIO, filename: str, content_type: str | None = None) -> Job:
         """Save the JD under JD/<job_code>/ and remember its key. Draft only."""
         job = self.get_job(job_id)
@@ -278,6 +284,7 @@ class JobService:
 
     # ---------- Lifecycle (delegated to the job's state) ----------
 
+    @traced("job.submit")
     def submit(self, job_id: int) -> Job:
         """Send a complete draft for approval with its template."""
         with transaction(self.db):
@@ -288,22 +295,28 @@ class JobService:
             state.submit(ctx)
         return self._reload(job)
 
+    @traced("job.withdraw")
     def withdraw(self, job_id: int, reason: str | None = None) -> Job:
         """Cancel the pending approval and return the job to draft."""
         return self._act(job_id, lambda state, ctx: state.withdraw(ctx, self._reason(reason)))
 
+    @traced("job.publish")
     def publish(self, job_id: int) -> Job:
         return self._act(job_id, lambda state, ctx: state.publish(ctx))
 
+    @traced("job.hold")
     def hold(self, job_id: int, reason: str | None = None) -> Job:
         return self._act(job_id, lambda state, ctx: state.hold(ctx, self._reason(reason)))
 
+    @traced("job.resume")
     def resume(self, job_id: int) -> Job:
         return self._act(job_id, lambda state, ctx: state.resume(ctx))
 
+    @traced("job.cancel")
     def cancel(self, job_id: int, reason: str | None = None) -> Job:
         return self._act(job_id, lambda state, ctx: state.cancel(ctx, self._reason(reason)))
 
+    @traced("job.create_new_version")
     def create_new_version(self, job_id: int) -> Job:
         """Copy an approved, published or on-hold job into the next version, as a draft."""
         with transaction(self.db):
@@ -311,6 +324,7 @@ class JobService:
             new_job = state_for(job).create_new_version(ctx)
         return self._reload(new_job)
 
+    @traced("job.apply_request_outcome")
     def apply_request_outcome(
         self,
         job_id: int,
