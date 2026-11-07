@@ -8,3 +8,4 @@ storage/
 tests/
 Dockerfile
 .dockerignore
+keys/

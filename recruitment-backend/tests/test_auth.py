@@ -1,9 +1,16 @@
+import base64
+import hashlib
+import hmac
+import json
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.signing_key import signing_key, thumbprint
 from app.models.auth.user_session import UserSession
 from app.services.user.user_service import UserService
 from tests.conftest import ADMIN_ID
@@ -39,8 +46,8 @@ def test_signin_returns_access_and_refresh_tokens(client, db):
     assert data["expires_in"] == settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     assert 0 < data["refresh_expires_in"] <= settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
 
-    access = jwt.decode(data["access_token"], settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-    refresh_claims = jwt.decode(data["refresh_token"], settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    access = jwt.decode(data["access_token"], signing_key().public_key, algorithms=["RS256"])
+    refresh_claims = jwt.decode(data["refresh_token"], signing_key().public_key, algorithms=["RS256"])
     assert access["sub"] == refresh_claims["sub"] == "E1"
     assert access["type"] == "access" and refresh_claims["type"] == "refresh"
     assert access["sid"] == refresh_claims["sid"]
@@ -92,9 +99,9 @@ def test_refresh_token_is_not_accepted_as_access_token(client, db):
 def test_expired_access_token_is_rejected(client, db):
     UserService(db).create_user("Dee", "E4", "dee-pass-1")
     data = tokens_for(client, "E4", "dee-pass-1")
-    claims = jwt.decode(data["access_token"], settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    claims = jwt.decode(data["access_token"], signing_key().public_key, algorithms=["RS256"])
     claims["exp"] = datetime.now(timezone.utc) - timedelta(seconds=1)
-    expired = jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    expired = jwt.encode(claims, signing_key().private_key, algorithm="RS256", headers={"kid": signing_key().kid})
     response = client.get(f"{API}/auth/me", headers=bearer(expired))
     assert response.status_code == 401 and response.json()["message"] == "Invalid or expired token"
 
@@ -195,11 +202,60 @@ def test_audit_uses_employee_id_from_token(client, admin_headers):
 
 def test_access_tokens_carry_permissions_on_other_services_resources(client, db, admin_headers):
     access = admin_headers["Authorization"].removeprefix("Bearer ")
-    claims = jwt.decode(access, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    claims = jwt.decode(access, signing_key().public_key, algorithms=["RS256"])
     # ADMIN has CRUD on INBOUND_EMAIL (a Notification resource); this service's own
     # resources (JOB, USER, ...) are not listed: it checks those in its database.
     assert claims["perms"] == ["INBOUND_EMAIL:CREATE", "INBOUND_EMAIL:DELETE", "INBOUND_EMAIL:READ", "INBOUND_EMAIL:UPDATE"]
 
     UserService(db).create_user("No Roles", "E9", "nine-pass-1")
     plain = tokens_for(client, "E9", "nine-pass-1")["access_token"]
-    assert "perms" not in jwt.decode(plain, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    assert "perms" not in jwt.decode(plain, signing_key().public_key, algorithms=["RS256"])
+
+
+# ---------- RS256 and the public key (JWKS) ----------
+
+def test_jwks_publishes_the_public_key_that_checks_tokens(client, db):
+    response = client.get("/.well-known/jwks.json")  # no token needed
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "public, max-age=300"
+    (jwk,) = response.json()["keys"]
+    assert (jwk["kty"], jwk["alg"], jwk["use"]) == ("RSA", "RS256", "sig")
+    assert "d" not in jwk and "p" not in jwk  # the public half only
+
+    UserService(db).create_user("Kay", "E20", "kay-pass-1")
+    access = tokens_for(client, "E20", "kay-pass-1")["access_token"]
+    assert jwt.get_unverified_header(access) == {"alg": "RS256", "kid": jwk["kid"], "typ": "JWT"}
+    public_key = jwt.PyJWK(jwk).key
+    assert thumbprint(public_key) == jwk["kid"]
+    claims = jwt.decode(access, public_key, algorithms=["RS256"], issuer=settings.JWT_ISSUER)
+    assert claims["sub"] == "E20"
+
+
+def _hs256_by_hand(claims, secret: bytes) -> str:
+    """PyJWT refuses to make this token (good), so build it by hand, as an attacker would."""
+    def part(data: bytes) -> bytes:
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+    signing_input = part(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()) + b"." + part(json.dumps(claims).encode())
+    return (signing_input + b"." + part(hmac.new(secret, signing_input, hashlib.sha256).digest())).decode()
+
+
+def test_tokens_not_signed_by_our_private_key_are_rejected(client, db):
+    UserService(db).create_user("Lou", "E21", "lou-pass-1")
+    access = tokens_for(client, "E21", "lou-pass-1")["access_token"]
+    claims = jwt.decode(access, signing_key().public_key, algorithms=["RS256"])
+    public_pem = signing_key().public_key.public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    forged = {
+        # "algorithm confusion": HS256 with the (public!) key as the secret
+        "hs256 with public key": _hs256_by_hand(claims, public_pem),
+        "another private key": jwt.encode(claims, other_key, algorithm="RS256", headers={"kid": signing_key().kid}),
+        "another issuer": jwt.encode(
+            {**claims, "iss": "someone-else"}, signing_key().private_key, algorithm="RS256"
+        ),
+    }
+    for name, token in forged.items():
+        assert client.get(f"{API}/auth/me", headers=bearer(token)).status_code == 401, name
+

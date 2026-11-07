@@ -36,6 +36,15 @@ scrape_configs:
         labels:
           service: notification-worker
 
+  # The API gateway (Traefik): every request from the browser, per router and service, with
+  # its status and duration, including the 429s and 413s it answers itself. On Traefik's own
+  # port (8080), which is published only on 127.0.0.1:8081.
+  - job_name: gateway
+    static_configs:
+      - targets: ["gateway:8080"]
+        labels:
+          service: gateway
+
   # RabbitMQ's own metrics (queue depth, messages in/out, consumers) from its Prometheus plugin.
   - job_name: rabbitmq
     static_configs:

@@ -1,21 +1,12 @@
 """The Notification API: public paths, and sign-in with tokens issued by the Recruitment service."""
 
-import uuid
-from datetime import datetime, timedelta, timezone
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-import jwt
+from tests.tokens import recruitment_token
 
-from app.core.config import settings
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 API = "/api/v1"
-
-
-def recruitment_token(token_type="access", minutes=15, key=None, **overrides):
-    """A token shaped exactly like the ones Recruitment's app/core/security.py issues."""
-    now = datetime.now(timezone.utc)
-    claims = {"sub": "EMP002", "sid": uuid.uuid4().hex, "jti": uuid.uuid4().hex, "type": token_type,
-              "iat": now, "exp": now + timedelta(minutes=minutes), **overrides}
-    return jwt.encode(claims, key or settings.SECRET_KEY, algorithm="HS256")
 
 
 def bearer(token):
@@ -44,7 +35,9 @@ def test_bad_tokens_are_refused(client):
     for token in (
         recruitment_token(token_type="refresh"),                      # a refresh token isn't an access token
         recruitment_token(minutes=-1),                                 # expired
-        recruitment_token(key="another-key-0123456789-abcdefghijklmnop"),  # not signed by Recruitment
+        recruitment_token(key=OTHER_KEY),                               # not signed by Recruitment
+        recruitment_token(kid="unknown-kid"),                          # names a key Recruitment never published
+        recruitment_token(iss="someone-else"),                         # another issuer
         "not-a-jwt",
     ):
         response = client.get(f"{API}/inbound-emails", headers=bearer(token))

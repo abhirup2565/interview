@@ -2,8 +2,11 @@
 It is created at the start of the run and dropped at the end."""
 
 import os
+import tempfile
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from dotenv import dotenv_values
 from sqlalchemy import make_url
 
@@ -14,7 +17,14 @@ _env = dotenv_values(BACKEND_DIR / ".env")
 _url = make_url(os.environ.get("DATABASE_URL") or _env["DATABASE_URL"])
 TEST_DB_NAME = f"{_url.database}_test"
 os.environ["DATABASE_URL"] = _url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
-os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789-abcdefghijklmnop")
+# A throwaway token signing key for this run (the real one in keys/ is never used by tests).
+_key_dir = Path(tempfile.mkdtemp(prefix="jwt-test-key-"))
+(_key_dir / "jwt_private.pem").write_bytes(
+    rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+)
+os.environ["JWT_PRIVATE_KEY_PATH"] = str(_key_dir / "jwt_private.pem")
 # Tests call the outbox dispatcher themselves; no background loop.
 os.environ["OUTBOX_DISPATCH_ENABLED"] = "false"
 

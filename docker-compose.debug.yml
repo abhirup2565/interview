@@ -1,0 +1,20 @@
+# Opens the API services' own ports again, on this machine only, for debugging:
+#   Recruitment   http://localhost:8000/docs   http://localhost:8000/metrics
+#   Notification  http://localhost:8001/docs   http://localhost:8001/metrics
+#
+# Use it on top of the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d backend notification
+# Close them again (the main file publishes no ports for these two):
+#   docker compose up -d backend notification
+#
+# Requests sent here skip the gateway: no rate limits, security headers or size limits, no
+# gateway span at the start of the trace, and the services ignore any X-Forwarded-For they
+# carry (it isn't from the gateway). The app itself keeps using the gateway.
+
+services:
+  backend:
+    ports:
+      - "127.0.0.1:8000:8000"
+  notification:
+    ports:
+      - "127.0.0.1:8001:8000"

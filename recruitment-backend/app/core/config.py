@@ -15,8 +15,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     # Auth
-    SECRET_KEY: str = Field(min_length=32)
-    JWT_ALGORITHM: str = "HS256"
+    # Tokens are signed with RS256: the private key is a PEM file (git-ignored; make one with
+    # `python -m app.core.signing_key`), the public key is served at /.well-known/jwks.json.
+    JWT_PRIVATE_KEY_PATH: Path = BASE_DIR / "keys" / "jwt_private.pem"
+    JWT_ISSUER: str = "hr-recruitment"  # the "iss" claim; the other services check it
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
 

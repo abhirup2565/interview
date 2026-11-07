@@ -72,7 +72,7 @@ Every mail gets a row, good or bad, so "I sent my CV, why isn't it there?" has a
 
 `message_id` (the mail's `Message-ID` header) is unique, so a mail read twice is recorded once.
 
-**API** (Notification, http://localhost:8001/docs):
+**API** (Notification; through the gateway as `/api/notification/v1/...`, Swagger with `docker-compose.debug.yml` at http://localhost:8001/docs):
 
 - `GET /api/v1/inbound-emails?status=&job_code=&search=&skip=&limit=`
 - `GET /api/v1/inbound-emails/{id}`

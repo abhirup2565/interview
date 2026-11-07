@@ -36,6 +36,7 @@ PUBLIC_PATHS: frozenset[str] = frozenset(
         "/redoc",
         "/openapi.json",
         "/metrics",  # read by Prometheus; never routed by the API gateway
+        "/.well-known/jwks.json",  # the public key the other services check tokens with
     }
 )
 

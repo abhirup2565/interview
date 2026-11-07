@@ -76,4 +76,24 @@ describe('api client', () => {
     expect(tokenStorage.hasSession()).toBe(false)
     expect(onExpired).toHaveBeenCalledTimes(1)
   })
+
+  it("explains the gateway's plain-text answers (429, 413)", async () => {
+    tokenStorage.setTokens('fresh', 'refresh-1')
+    for (const [status, message] of [
+      [429, 'Too many requests. Wait a minute and try again.'],
+      [413, 'The file is too large to upload.'],
+    ] as const) {
+      http.defaults.adapter = async (config) => respond(config, status, 'Too Many Requests\n')
+      const error = (await apiGet('/jobs').catch((e: unknown) => e)) as ApiError
+      expect([error.status, error.message, error.data]).toEqual([status, message, null])
+    }
+  })
+
+  it("keeps a service's own message over the gateway's", async () => {
+    tokenStorage.setTokens('fresh', 'refresh-1')
+    http.defaults.adapter = async (config) =>
+      respond(config, 413, { status_code: 413, message: 'Request body is larger than 6 MB', data: null })
+    const error = (await apiGet('/jobs').catch((e: unknown) => e)) as ApiError
+    expect(error.message).toBe('Request body is larger than 6 MB')
+  })
 })

@@ -1,6 +1,6 @@
 # Traefik's own settings ("static configuration"): read once at start-up.
 # Changing this file needs a restart:  docker compose restart gateway
-# The routes themselves are in dynamic.yml, which Traefik re-reads by itself.
+# The routes themselves are in dynamic.yml.
 
 entryPoints:
   # Where requests come in. Inside the container this is port 80; compose publishes it on
@@ -18,6 +18,11 @@ entryPoints:
     address: ":8080"
     http:
       aliasHeadersStrategy: delete
+    # Docker's /ping every 10 s, Prometheus reading /metrics, the dashboard: not worth an
+    # access log line or a trace each, so this entry point records none (metrics still count it).
+    observability:
+      accessLogs: false
+      tracing: false
 
 # The dashboard (http://localhost:8081/dashboard/): every router, rule and service, live.
 # "insecure" means it's served on the traefik entry point without a route or login, which
@@ -35,11 +40,55 @@ providers:
   # Traefik doesn't need access to the Docker socket.
   file:
     filename: /etc/traefik/dynamic.yml
-    watch: true   # edits are applied within a second, no restart
+    watch: true   # applied without a restart where file events reach the container (not
+                  # Docker Desktop on Windows: there, docker compose restart gateway)
 
+# Traefik's own messages (start-up, config errors): JSON on its output, as before.
 log:
   level: INFO
   format: json
+
+# ---- Observability (step 3) ----
+
+# Metrics in Prometheus' format at http://gateway:8080/metrics, read by Prometheus every 15 s:
+# requests, durations and open connections per entry point, router and service.
+metrics:
+  prometheus:
+    entryPoint: traefik
+    addEntryPointsLabels: true
+    addRoutersLabels: true          # label "router": recruitment-signin, recruitment, notification
+    addServicesLabels: true         # label "service": recruitment@file, notification@file
+    buckets: [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]   # seconds, for the duration histograms
+
+# A trace starts here for every request (the browser sends none). Traefik records its own
+# spans and passes the trace on in the traceparent header, so the service's spans join the
+# same trace. Sent over OTLP to the collector, which forwards it to Tempo like the services'.
+tracing:
+  serviceName: gateway
+  sampleRate: 1.0                   # every request; a busy system would keep a fraction
+  otlp:
+    http:
+      endpoint: http://otel-collector:4318/v1/traces
+
+# One line per request (the access log), sent over OTLP to the collector → Loki, next to the
+# services' logs (service_name="gateway"). Each line has the router, status, duration, client,
+# and the trace id, so it joins the trace.
+accessLog:
+  format: json
+  fields:
+    headers:
+      defaultMode: drop             # never log headers (Authorization holds the token)...
+      names:
+        User-Agent: keep            # ...except these
+        X-Request-Id: keep          # the service's id, from the answer (downstream_X-Request-Id)
+  otlp:
+    serviceName: gateway            # Loki's service_name (Traefik would say "traefik")
+    http:
+      endpoint: http://otel-collector:4318/v1/logs
+
+# Sending logs over OTLP is still marked experimental in Traefik.
+experimental:
+  otlpLogs: true
 
 global:
   checkNewVersion: false

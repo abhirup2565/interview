@@ -92,10 +92,21 @@ http.interceptors.response.use(
   },
 )
 
+// Answers the API gateway gives itself, as plain text rather than the services' JSON body.
+const GATEWAY_MESSAGES: Record<number, string> = {
+  413: 'The file is too large to upload.',
+  429: 'Too many requests. Wait a minute and try again.',
+  502: 'The service is not responding. Try again shortly.',
+  503: 'The service is unavailable right now. Try again shortly.',
+  504: 'The service took too long to answer. Try again shortly.',
+}
+
 function toApiError(error: AxiosError<ApiResponse<unknown>>): ApiError {
   if (error.response) {
     const body = error.response.data
-    return new ApiError(body?.message ?? error.message, error.response.status, body?.data ?? null)
+    const status = error.response.status
+    const message = (typeof body === 'object' && body?.message) || GATEWAY_MESSAGES[status] || error.message
+    return new ApiError(message, status, typeof body === 'object' ? (body?.data ?? null) : null)
   }
   return new ApiError('Cannot reach the server. Check your connection and try again.', 0)
 }

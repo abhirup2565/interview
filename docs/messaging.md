@@ -123,7 +123,7 @@ reading application mails, and later it sends emails to candidates.
 
 | | Recruitment | Notification |
 |---|---|---|
-| API | http://localhost:8000 | http://localhost:8001 (container port 8000) |
+| API (through the gateway) | http://localhost:8090/api/recruitment/v1 | http://localhost:8090/api/notification/v1 |
 | Worker | `recruitment-worker` | `notification-worker` |
 | Database | `hr_db`, user `hr_app` | `notification_db`, user `notif_app` (may use only that database) |
 | Queue | `recruitment.events` (+ `.dead`) | `notification.events` (+ `.dead`) |
@@ -137,14 +137,14 @@ reading application mails, and later it sends emails to candidates.
 can be built, deployed and changed on its own. When the copies start to drift, they can move
 into a small shared library package.
 
-**Sign-in.** Notification doesn't issue tokens; it accepts Recruitment's access tokens by checking
-their signature with the same key (`AUTH_SECRET_KEY` in the root `.env`, passed in as
-`SECRET_KEY`). It can't see Recruitment's sessions table, so a signed-out session's token keeps
-working here until it expires (15 minutes). The API gateway step replaces this with public-key
-(RS256) tokens and a shared revocation list.
+**Sign-in.** Notification doesn't issue tokens. Recruitment signs them with its private key
+(RS256), and Notification checks them with Recruitment's public key, fetched from
+`http://backend:8000/.well-known/jwks.json` and cached (see "Step 4" in
+[gateway/README.md](../gateway/README.md)). Notification holds no secret. It can't see Recruitment's
+sessions table, so a signed-out session's token keeps working here until it expires (15 minutes).
 
 **Running it on your machine** (outside Docker): `notification-backend/.env` (git-ignored) points
-at `notification_db` as root and holds the shared key. Tests use `notification_db_test`:
+at `notification_db` as root, and `AUTH_JWKS_URL` at Recruitment on `localhost:8000`. Tests use `notification_db_test`:
 
 ```bash
 cd notification-backend

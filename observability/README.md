@@ -44,6 +44,14 @@ docker compose up -d        # both services and their workers, RabbitMQ, collect
 docker compose ps           # backend should say (healthy); the others "Up"
 ```
 
+The API services publish no port: the app reaches them through the gateway on :8090. To open
+Swagger (`/docs`) and raw `/metrics` on 127.0.0.1:8000 and :8001 while debugging:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d backend notification
+docker compose up -d backend notification      # closes them again
+```
+
 The frontend runs outside Docker, in a second terminal (stop it with Ctrl+C):
 
 ```bash
@@ -56,12 +64,13 @@ npm run dev
 | What | URL | Sign in |
 |---|---|---|
 | The app | http://localhost:5173 | EMP001 / your admin password, or EMP002–EMP009 / `demo@123` |
-| API docs | http://localhost:8000/docs | – |
-| Notification API docs | http://localhost:8001/docs | – |
+| API docs (Swagger) | http://localhost:8000/docs, Notification :8001/docs: only with `docker-compose.debug.yml` (see below) | – |
 | RabbitMQ | http://localhost:15672 | `RABBITMQ_USER` / `RABBITMQ_PASSWORD` from `.env` |
 | Grafana | http://localhost:3000 | not needed to view; `admin` + `GRAFANA_ADMIN_PASSWORD` to edit |
+| API gateway (what the app calls) | http://localhost:8090 | – |
+| Gateway dashboard (Traefik) and its raw metrics | http://localhost:8081/dashboard/, http://localhost:8081/metrics | – |
 | Prometheus | http://localhost:9090 | – |
-| Raw metrics | http://localhost:8000/metrics | – |
+| Raw metrics | http://localhost:8000/metrics: only with `docker-compose.debug.yml` | – |
 | Loki (API only; browse logs in Grafana) | http://localhost:3100/ready | – |
 | Tempo (API only; browse traces in Grafana) | http://localhost:3200/ready | – |
 
@@ -233,7 +242,8 @@ shared image never contains your secrets.
  your machine                               Docker network "observability"
  ───────────────────────────────            ──────────────────────────────────
  browser → localhost:5173 (Vite)
-            └─ /api → localhost:8000 ──port mapping 8000:8000──▶ backend container :8000
+            └─ /api → localhost:8090 ──▶ gateway container ──▶ backend container :8000
+                                     (since the gateway's step 5, backend publishes no port)
                                                                    │
  MySQL :3306 ◀──────── host.docker.internal:3306 ──────────────────┘
  recruitment-backend/storage/ ◀──── volume ────── /app/storage (JD files)
@@ -314,7 +324,7 @@ backend container                               prometheus container
 - `/metrics` needs no token. It's only for Prometheus, and the API gateway will never
   route it to the outside.
 
-Open http://localhost:8000/metrics to see the raw text Prometheus reads:
+Open http://localhost:8000/metrics (with the debug override, see "Running it yourself") to see the raw text Prometheus reads:
 
 ```
 # HELP http_requests_total HTTP requests answered, by method, route template and status code.
@@ -402,7 +412,7 @@ in the name (`_seconds`, `_bytes`).
 
 ```bash
 docker compose up -d --build                        # backend + prometheus
-curl localhost:8000/metrics                         # what Prometheus reads
+curl localhost:8000/metrics                         # what Prometheus reads (needs docker-compose.debug.yml)
 curl -X POST localhost:9090/-/reload                # re-read prometheus.yml after editing it
 ```
 
@@ -972,7 +982,7 @@ A private virtual switch for containers. Compose creates `hr-recruitment_observa
 | Need | How |
 |---|---|
 | Container → container | service name on a shared network (`backend:8000`) |
-| Your machine → container | `ports: "8000:8000"` |
+| Your machine → container | `ports:` (e.g. the gateway's `"8090:80"`) |
 | Container → your machine | `host.docker.internal` |
 
 A container can join several networks to separate tiers (e.g. only the gateway on a
@@ -1309,3 +1319,22 @@ curl localhost:9090/api/v1/status/tsdb                               # series in
 rewrites the path to a Windows one.) The UI's **Status → TSDB Status** shows the same,
 including which metrics and labels have the most series: the place to spot a
 cardinality problem.
+
+## The API gateway in the three signals
+
+Since the gateway (Traefik, see [gateway/README.md](../gateway/README.md)), every request from
+the browser passes through it first, and it reports like a service:
+
+| Signal | From the gateway | Where |
+|---|---|---|
+| Metrics | `traefik_*`: requests, durations, bytes per entry point, router and service; servers up | Prometheus job `gateway`; Grafana dashboard **API gateway** |
+| Logs | one access-log line per request, over OTLP | Loki, `{service_name="gateway"}` |
+| Traces | the first spans of every request; the services' spans join them | Tempo, `{resource.service.name="gateway"}` |
+
+So a trace now starts at the gateway, not at the service, and "Logs for this span" in Tempo
+shows the gateway's line and the service's together (the query now covers every
+`service_name`, not only `recruitment-backend`).
+
+For one request followed through all of it, from the click to the SQL query, see
+[docs/how-a-request-travels.md](../docs/how-a-request-travels.md).
+

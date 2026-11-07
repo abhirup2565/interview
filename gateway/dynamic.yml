@@ -1,30 +1,86 @@
-# The routes ("dynamic configuration"). Traefik watches this file: save it and the change is
-# live within a second, no restart.
+# The routes ("dynamic configuration"). Traefik watches this file and applies changes without
+# a restart, but on Docker Desktop for Windows the change events from your disk don't reach
+# the container, so after editing run:  docker compose restart gateway
 #
-# A request goes  entry point ─▶ router (does the rule match?) ─▶ middlewares ─▶ service
+# A request goes  entry point ─▶ router (does the rule match?) ─▶ middlewares, in order ─▶ service
 #
-#   GET /api/recruitment/v1/jobs      ─▶ router recruitment  ─▶ /api/v1/jobs   ─▶ backend:8000
-#   GET /api/notification/v1/inbound-emails
-#                                     ─▶ router notification ─▶ /api/v1/...    ─▶ notification:8000
+#   POST /api/recruitment/v1/auth/signin  ─▶ router recruitment-signin (stricter rate limit)
+#   GET  /api/recruitment/v1/jobs         ─▶ router recruitment  ─▶ /api/v1/jobs ─▶ backend:8000
+#   GET  /api/notification/v1/inbound-emails
+#                                         ─▶ router notification ─▶ /api/v1/...  ─▶ notification:8000
 #
 # Each service keeps its own /api/v1 paths; only the gateway knows the service prefixes.
 # Anything else (e.g. /metrics, /docs) matches no router and gets 404: those stay internal.
 
 http:
   routers:
+    # Sign-in gets its own router so it can have a much lower rate limit (guessing passwords).
+    # When several rules match, the longest rule wins, so this one beats "recruitment".
+    recruitment-signin:
+      entryPoints: [web]
+      rule: Path(`/api/recruitment/v1/auth/signin`)
+      middlewares: [signin-rate-limit, api-common, recruitment-body-limit, recruitment-prefix]
+      service: recruitment
+
     recruitment:
       entryPoints: [web]
       rule: PathPrefix(`/api/recruitment/`)
-      middlewares: [recruitment-prefix]
+      middlewares: [api-common, recruitment-body-limit, recruitment-prefix]
       service: recruitment
 
     notification:
       entryPoints: [web]
       rule: PathPrefix(`/api/notification/`)
-      middlewares: [notification-prefix]
+      middlewares: [api-common, notification-body-limit, notification-prefix]
       service: notification
 
   middlewares:
+    # ---- Shared by every route ----
+    api-common:
+      chain:
+        middlewares: [api-rate-limit, security-headers]
+
+    # Per client IP, a token bucket: up to `burst` requests at once, refilled at `average`
+    # per `period`. Over it, the gateway answers 429 itself and the service never sees it.
+    # Generous: a busy screen makes a dozen calls, and polling adds one every 5 s.
+    api-rate-limit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+
+    # Headers added to every response, telling the browser to be stricter with it.
+    security-headers:
+      headers:
+        contentTypeNosniff: true        # X-Content-Type-Options: nosniff – never guess a file's type
+        frameDeny: true                 # X-Frame-Options: DENY – no page may show this in a frame
+        referrerPolicy: no-referrer     # don't send our URLs to other sites
+        # The API returns data, never pages, so the browser may load nothing from a response.
+        contentSecurityPolicy: "default-src 'none'; frame-ancestors 'none'"
+        customResponseHeaders:
+          Cache-Control: no-store       # answers hold personal data: don't keep them in caches
+          Server: ""                    # empty = removed: don't advertise what runs behind us
+
+    # ---- Sign-in ----
+    # 5 tries at once, then one more every 12 s (5 per minute) per client IP.
+    signin-rate-limit:
+      rateLimit:
+        average: 5
+        period: 1m
+        burst: 5
+
+    # ---- Request size ----
+    # The gateway reads the whole body before passing it on and refuses one over the limit
+    # with 413, so a huge or very slow upload never reaches a service. The limits match each
+    # service's own MAX_REQUEST_BYTES (Recruitment: a 5 MB JD plus form fields).
+    recruitment-body-limit:
+      buffering:
+        maxRequestBodyBytes: 6291456    # 6 MiB
+    notification-body-limit:
+      buffering:
+        maxRequestBodyBytes: 1048576    # 1 MiB (its API takes no uploads)
+
+    # ---- Paths ----
     # /api/recruitment/v1/jobs → /api/v1/jobs. The original path is kept in the
     # X-Replaced-Path header, should a service want it.
     recruitment-prefix:

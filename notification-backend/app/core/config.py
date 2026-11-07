@@ -17,10 +17,11 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     # Sign-in: this service doesn't issue tokens. It accepts the access tokens issued by the
-    # Recruitment service, checking their signature with the same key (RS256 with a public key
-    # comes with the API gateway).
-    SECRET_KEY: str = Field(min_length=32)
-    JWT_ALGORITHM: str = "HS256"
+    # Recruitment service (RS256), checking them with Recruitment's public keys from this URL.
+    AUTH_JWKS_URL: str = "http://localhost:8000/.well-known/jwks.json"
+    AUTH_ISSUER: str = "hr-recruitment"  # the "iss" Recruitment puts in its tokens
+    AUTH_JWKS_CACHE_SECONDS: float = Field(default=300, gt=0)      # fetch the keys again after this
+    AUTH_JWKS_MIN_REFRESH_SECONDS: float = Field(default=30, gt=0)  # but never more often than this
 
     # Event outbox, delivered to observers (and RabbitMQ) by a background loop.
     OUTBOX_DISPATCH_ENABLED: bool = True

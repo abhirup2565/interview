@@ -73,6 +73,11 @@ INBOUND_EMAILS = Counter(
     "(Recruitment's answer).",
     ["outcome"],
 )
+JWKS_FETCHES = Counter(
+    "jwks_fetches_total",
+    "Fetches of Recruitment's public token keys (JWKS): ok or failed (the cached keys stay in use).",
+    ["outcome"],
+)
 OUTBOX_DELIVERIES = Counter(
     "outbox_deliveries_total",
     "Outbox events handed to observers: delivered, retry (failed, will try again) or failed (gave up).",
@@ -82,6 +87,8 @@ OUTBOX_DELIVERIES = Counter(
 # A labelled series only exists after its first .inc(), so Prometheus would first see it
 # already at 1 and rate()/increase() would miss that first event. Creating the known
 # label combinations up front makes them start at 0.
+for _outcome in ("ok", "failed"):
+    JWKS_FETCHES.labels(_outcome)
 for _outcome in ("delivered", "retry", "failed"):
     OUTBOX_DELIVERIES.labels(_outcome)
 for _outcome in ("forwarded", "rejected", "already_received", "accepted", "duplicate", "refused"):

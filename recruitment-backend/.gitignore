@@ -4,3 +4,6 @@ __pycache__/
 .env
 .pytest_cache/
 storage/
+
+# Token signing key (python -m app.core.signing_key): secret, never committed
+keys/

@@ -1,12 +1,23 @@
 # Everything that runs in Docker, started together with:  docker compose up -d --build
 #
-#   backend ──logs, traces (OTLP)──▶ otel-collector ─┬─▶ loki  (logs)   ─┐
-#      ▲                                           └─▶ tempo (traces) ─┼──▶ grafana
-#      └──── /metrics ◀── prometheus ─────────────────────────────────┘
+#   browser ──▶ gateway :8090 ──▶ backend / notification   (the API services publish no port:
+#                                                            the gateway is the only way in)
+#   services ──logs, traces (OTLP)──▶ otel-collector ─┬─▶ loki  (logs)   ─┐
+#      ▲                                            └─▶ tempo (traces) ─┼──▶ grafana
+#      └──── /metrics ◀── prometheus ──────────────────────────────────┘
+#
+# To reach the services directly while debugging (Swagger at /docs, raw /metrics), add the
+# override that opens 127.0.0.1:8000 and :8001:
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d backend notification
 #
 # ${NAME} values come from the .env file next to this one (not committed; copy .env.example).
 
 name: hr-recruitment
+
+# The gateway's fixed address on the Docker network (see networks: at the bottom). The API
+# services believe X-Forwarded-For (who the client really is) only when the request comes
+# from this address; from anyone else it could be made up.
+x-gateway-ip: &gateway-ip 172.30.0.10
 
 # Settings shared by the recruitment API and its worker (a YAML "anchor": written once,
 # merged into both services with <<: *recruitment-env).
@@ -20,17 +31,20 @@ x-recruitment-env: &recruitment-env
   ENVIRONMENT: docker
   MESSAGING_ENABLED: "true"                          # publish outbox events to RabbitMQ
   RABBITMQ_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
+  FORWARDED_ALLOW_IPS: *gateway-ip                   # uvicorn: trust X-Forwarded-* only from the gateway
 
 # Settings of the Notification service, shared by its API and its worker.
 x-notification-env: &notification-env
   DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?set NOTIFICATION_DATABASE_URL in .env}
-  SECRET_KEY: ${AUTH_SECRET_KEY:?set AUTH_SECRET_KEY in .env}   # checks Recruitment's tokens
+  # Recruitment's public keys, to check its tokens (over the Docker network, not the gateway).
+  AUTH_JWKS_URL: http://backend:8000/.well-known/jwks.json
   LOG_FORMAT: json
   OTEL_ENABLED: "true"
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
   ENVIRONMENT: docker
   MESSAGING_ENABLED: "true"
   RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2F
+  FORWARDED_ALLOW_IPS: *gateway-ip
 
 services:
   backend:
@@ -41,13 +55,16 @@ services:
       <<: *recruitment-env
     extra_hosts:
       - "host.docker.internal:host-gateway"  # Docker Desktop has it already; this adds it on Linux
-    ports:
-      - "8000:8000"                       # your machine's port 8000 → the container's port 8000
+    # No ports: reached only through the gateway (and by other containers on the network).
+    # docker-compose.debug.yml opens 127.0.0.1:8000 when you need it.
     volumes:
       # Documents (JDs, CVs) are saved on your disk, so they survive the container being
       # rebuilt. The worker and the Notification service mount the same folder: for now
       # this shared folder is how files pass between services (object storage later).
       - ./recruitment-backend/storage:/app/storage
+      # The private key tokens are signed with (made by python -m app.core.signing_key).
+      # Only this container gets it: the worker signs nothing, Notification only needs the public key.
+      - ./recruitment-backend/keys:/app/keys:ro
     networks: [observability]
     depends_on:
       otel-collector:
@@ -81,7 +98,7 @@ services:
     restart: unless-stopped
 
   # The Notification service: reads application mails (step 3), later sends emails.
-  # API: http://localhost:8001/docs
+  # Its API is reached through the gateway: /api/notification/v1/...
   notification:
     build: ./notification-backend
     image: hr-recruitment/notification:dev
@@ -95,8 +112,7 @@ services:
       MAIL_POLL_SECONDS: ${MAIL_POLL_SECONDS:-60}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    ports:
-      - "8001:8000"                                      # your machine's 8001 → the container's 8000
+    # No ports, like backend (docker-compose.debug.yml opens 127.0.0.1:8001).
     volumes:
       - ./recruitment-backend/storage:/app/storage       # the documents folder shared with Recruitment
     networks: [observability]
@@ -206,7 +222,6 @@ services:
     depends_on: [backend]
     restart: unless-stopped
 
-  # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.
   # The API gateway: the one address the browser talks to (http://localhost:8090).
   # (Not 8080: on this machine a Windows service, ApplicationWebServer.exe, already uses it.)
   # It sends /api/recruitment/... to backend and /api/notification/... to notification
@@ -224,10 +239,13 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
-    networks: [observability]
-    depends_on: [backend, notification]
+    networks:
+      observability:
+        ipv4_address: *gateway-ip   # fixed, so the services can trust it (x-gateway-ip above)
+    depends_on: [backend, notification, otel-collector]   # sends traces and access logs to the collector
     restart: unless-stopped
 
+  # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.
   # UI: http://localhost:3000 – view without signing in; sign in as "admin" to edit.
   grafana:
     image: grafana/grafana:12.0.2
@@ -264,3 +282,7 @@ networks:
   # A private network for these containers: they reach each other by service name
   # (e.g. Prometheus reads http://backend:8000/metrics).
   observability:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25   # containers get addresses from .128 up, so .10 stays the gateway's

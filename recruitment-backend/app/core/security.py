@@ -1,7 +1,10 @@
-"""JWT access and refresh tokens.
+"""JWT access and refresh tokens, signed with this service's private key (RS256).
 
 Both tokens carry the session id (`sid`). The session row is what gets revoked
 on sign-out, so a token is only accepted while its session is active.
+
+Other services check access tokens with the public key from /.well-known/jwks.json
+(app/core/signing_key.py); refresh tokens are only ever read here.
 """
 
 import uuid
@@ -11,12 +14,19 @@ from typing import Any, Literal
 import jwt
 
 from app.core.config import settings
+from app.core.signing_key import ALGORITHM, signing_key
 
 TokenType = Literal["access", "refresh"]
 
 
 def _encode(claims: dict[str, Any]) -> str:
-    return jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    key = signing_key()
+    return jwt.encode(
+        {**claims, "iss": settings.JWT_ISSUER},
+        key.private_key,
+        algorithm=ALGORITHM,
+        headers={"kid": key.kid},  # which public key checks it
+    )
 
 
 def create_access_token(employee_id: str, session_id: str, permissions: list[str] | None = None) -> str:
@@ -57,9 +67,10 @@ def decode_token(token: str, expected_type: TokenType) -> dict[str, Any] | None:
     try:
         claims = jwt.decode(
             token,
-            settings.SECRET_KEY,
-            algorithms=[settings.JWT_ALGORITHM],
-            options={"require": ["exp", "iat", "sub", "sid", "jti", "type"]},
+            signing_key().public_key,
+            algorithms=[ALGORITHM],  # only RS256: a token can't choose a weaker algorithm
+            issuer=settings.JWT_ISSUER,
+            options={"require": ["exp", "iat", "iss", "sub", "sid", "jti", "type"]},
         )
     except jwt.PyJWTError:
         return None

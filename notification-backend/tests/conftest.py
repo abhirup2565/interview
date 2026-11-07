@@ -12,7 +12,6 @@ _env = dotenv_values(BACKEND_DIR / ".env")
 _url = make_url(os.environ.get("DATABASE_URL") or _env["DATABASE_URL"])
 TEST_DB_NAME = f"{_url.database}_test"
 os.environ["DATABASE_URL"] = _url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
-os.environ["SECRET_KEY"] = "test-secret-key-0123456789-abcdefghijklmnop"
 os.environ["OUTBOX_DISPATCH_ENABLED"] = "false"  # tests call the dispatcher themselves
 
 import pytest  # noqa: E402
@@ -22,6 +21,11 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from app import models  # noqa: E402,F401
 from app.core.database import Base, SessionLocal, engine, ensure_database_exists, server_url  # noqa: E402
 from app.main import app  # noqa: E402
+from tests.tokens import use_test_recruitment_keys  # noqa: E402
+
+# Tokens in tests are signed with a throwaway key; the service "fetches" its public half
+# from a fake JWKS instead of Recruitment.
+use_test_recruitment_keys()
 
 
 @pytest.fixture(scope="session", autouse=True)

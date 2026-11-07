@@ -49,6 +49,8 @@ datasources:
         spanStartTimeShift: "-1m"  # search a little around the span's time
         spanEndTimeShift: "1m"
         customQuery: true
-        query: '{service_name="recruitment-backend"} | trace_id="$${__trace.traceId}"'
+        # Every service's lines for this trace: the gateway's access log line, then the
+        # service's (and a worker's, if the request led to a message).
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
       nodeGraph:
         enabled: true          # draw the spans as a graph of calls

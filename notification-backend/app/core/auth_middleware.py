@@ -47,7 +47,7 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
             return
         token = _bearer_token(scope)
-        claims = decode_access_token(token) if token else None
+        claims = await decode_access_token(token) if token else None
         if claims is None:
             response = build_response(status_code=401, message="Not authenticated" if token is None else "Invalid or expired token")
             response.headers["WWW-Authenticate"] = "Bearer"
