@@ -1,10 +1,13 @@
-"""The events of candidate intake (Recruitment's copy of the contract shared with Notification).
+"""The events of candidate intake and screening (Recruitment's copy of the contracts shared with
+Notification and Screening).
 
     Notification ──resume.received──▶ Recruitment ──application.intake_result──▶ Notification
-                                                  ──application.received──▶ (Screening, later)
+                                                  ──application.received──▶ Screening
+    Screening ──screening.completed──▶ Recruitment (the score and suggestion, on the application)
 """
 
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 
 from pydantic import BaseModel
@@ -14,6 +17,7 @@ class ApplicationEventType:
     RESUME_RECEIVED = "resume.received"                       # consumed (from Notification)
     APPLICATION_INTAKE_RESULT = "application.intake_result"   # published: the answer to one mail
     APPLICATION_RECEIVED = "application.received"             # published: a new application exists
+    SCREENING_COMPLETED = "screening.completed"               # consumed (from Screening): its CV's outcome
 
 
 AGGREGATE_TYPE = "APPLICATION"
@@ -53,3 +57,16 @@ class ApplicationReceived(BaseModel):
     job_code: str
     cv_key: str
     received_at: datetime
+
+
+class ScreeningCompleted(BaseModel):
+    """As Screening publishes it (app/screening/events.py there)."""
+
+    screening_id: int
+    application_id: int
+    job_code: str
+    status: str                    # DONE, UNREADABLE, NO_CRITERIA, FAILED
+    score: Decimal | None = None   # out of 100 (DONE only)
+    pass_mark: int | None = None
+    suggestion: str | None = None  # PASS / BELOW; None without a pass mark
+    reason: str | None = None

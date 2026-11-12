@@ -180,7 +180,8 @@ def jd_pdf(title: str, lines: list[str]) -> bytes:
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    out = io.BytesIO(b"%PDF-1.4\n")
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")  # BytesIO(b"...") would start writing at 0, over the header
     offsets = []
     for number, obj in enumerate(objects, start=1):
         offsets.append(out.tell())
@@ -334,20 +335,21 @@ class Demo:
 
     def all_jobs(self):
         W = lambda weight, answer=None: {"weightage": weight, "expected_answer": answer}  # noqa: E731
-        R = lambda low, high: {"expected_min": Decimal(low), "expected_max": Decimal(high)}  # noqa: E731
-        Y = lambda yes: {"expected_yes_no": yes}  # noqa: E731
+        R = lambda low, high, weight: {"expected_min": Decimal(low), "expected_max": Decimal(high), "weightage": weight}  # noqa: E731
+        # An expected "no" means not required, so it takes no weightage.
+        Y = lambda yes, weight=None: {"expected_yes_no": yes, "weightage": weight}  # noqa: E731
         hybrid, site, remote = WorkMode.HYBRID, WorkMode.ONSITE, WorkMode.REMOTE
 
-        backend_resume = [("python", W(40, "Django or FastAPI services")), ("sql", W(35, "MySQL or PostgreSQL schema design")),
-                          ("shipped", W(25, "Owned a service in production")), ("years", R(5, 10)), ("degree", Y(True))]
+        backend_resume = [("python", W(30, "Django or FastAPI services")), ("sql", W(25, "MySQL or PostgreSQL schema design")),
+                          ("shipped", W(20, "Owned a service in production")), ("years", R(5, 10, 15)), ("degree", Y(True, 10))]
 
         # 1. Senior Backend Engineer: published, then version 2 approved and published (v1 is archived).
         backend = self.job(
             "EMP005", title="Senior Backend Engineer", salary_min=Decimal("1800000"), salary_max=Decimal("3000000"),
             vacancy=3, working_days=5, work_mode=hybrid, location="Pune", question_group="BACKEND_SCREEN",
-            resume_group="BACKEND_RESUME", authorisation_template_code="JOB_STANDARD",
-            criteria=[("tech_score", W(40, "4 out of 5 or better")), ("design", W(35, "Can design a multi-service system")),
-                      ("communication", W(25)), ("total_years", R(5, 10)), ("notice_days", R(0, 60)), ("bgv", Y(True))],
+            resume_group="BACKEND_RESUME", resume_pass_mark=60, authorisation_template_code="JOB_STANDARD",
+            criteria=[("tech_score", W(30, "4 out of 5 or better")), ("design", W(25, "Can design a multi-service system")),
+                      ("communication", W(15)), ("total_years", R(5, 10, 15)), ("notice_days", R(0, 60, 5)), ("bgv", Y(True, 10))],
             resume=backend_resume,
             jd=["Location: Pune (hybrid, 3 days in office)", "Experience: 5 to 10 years",
                 "Build and run Python services on FastAPI and MySQL.", "Own system design for the recruitment platform.",
@@ -369,11 +371,11 @@ class Demo:
         frontend = self.job(
             "EMP006", title="Frontend Developer (React)", salary_min=Decimal("1000000"), salary_max=Decimal("1800000"),
             vacancy=2, working_days=5, work_mode=hybrid, location="Bengaluru", question_group="FRONTEND_SCREEN",
-            resume_group="FRONTEND_RESUME", authorisation_template_code="JOB_STANDARD",
-            criteria=[("tech_score", W(50, "Strong React and TypeScript")), ("problem", W(30)), ("culture", W(20)),
-                      ("total_years", R(2, 6))],
-            resume=[("react", W(60, "React with TypeScript")), ("portfolio", W(40, "Live apps or GitHub")),
-                    ("years", R(2, 6)), ("product_co", Y(True))],
+            resume_group="FRONTEND_RESUME", resume_pass_mark=55, authorisation_template_code="JOB_STANDARD",
+            criteria=[("tech_score", W(45, "Strong React and TypeScript")), ("problem", W(25)), ("culture", W(15)),
+                      ("total_years", R(2, 6, 15))],
+            resume=[("react", W(45, "React with TypeScript")), ("portfolio", W(25, "Live apps or GitHub")),
+                    ("years", R(2, 6, 20)), ("product_co", Y(True, 10))],
             jd=["Location: Bengaluru (hybrid)", "Experience: 2 to 6 years",
                 "Build the recruiter and candidate web apps in React and TypeScript.", "Work closely with design and backend."],
         )
@@ -388,11 +390,11 @@ class Demo:
         data = self.job(
             "EMP005", title="Data Analyst", salary_min=Decimal("800000"), salary_max=Decimal("1400000"),
             vacancy=2, working_days=5, work_mode=remote, question_group="DATA_SCREEN", resume_group="DATA_RESUME",
-            authorisation_template_code="JOB_PUBLISH",
-            criteria=[("tech_score", W(50, "SQL and dashboards")), ("domain", W(30, "HR or recruitment data")),
-                      ("communication", W(20)), ("total_years", R(1, 4))],
-            resume=[("sql", W(50, "Complex queries and reporting")), ("python", W(30, "pandas")), ("cloud", W(20, "BigQuery or Redshift")),
-                    ("data_cert", Y(False)), ("years", R(1, 4))],
+            resume_pass_mark=50, authorisation_template_code="JOB_PUBLISH",
+            criteria=[("tech_score", W(40, "SQL and dashboards")), ("domain", W(25, "HR or recruitment data")),
+                      ("communication", W(15)), ("total_years", R(1, 4, 20))],
+            resume=[("sql", W(40, "Complex queries and reporting")), ("python", W(25, "pandas")), ("cloud", W(15, "BigQuery or Redshift")),
+                    ("data_cert", Y(False)), ("years", R(1, 4, 20))],
             jd=["Remote, India", "Experience: 1 to 4 years", "Build hiring funnel dashboards and reports.",
                 "Work with SQL, Python and BI tools."],
         )
@@ -403,9 +405,9 @@ class Demo:
         sales = self.job(
             "EMP006", title="Enterprise Sales Manager", salary_min=Decimal("1500000"), salary_max=Decimal("2500000"),
             vacancy=1, working_days=6, work_mode=site, location="Mumbai", question_group="SALES_SCREEN",
-            resume_group="SALES_RESUME", authorisation_template_code="JOB_FAST_TRACK",
-            criteria=[("domain", W(50, "Enterprise SaaS sales")), ("communication", W(50)), ("relocate", Y(True))],
-            resume=[("crm", W(100, "Salesforce or HubSpot")), ("years", R(6, 12)), ("led_team", Y(True))],
+            resume_group="SALES_RESUME", resume_pass_mark=65, authorisation_template_code="JOB_FAST_TRACK",
+            criteria=[("domain", W(45, "Enterprise SaaS sales")), ("communication", W(40)), ("relocate", Y(True, 15))],
+            resume=[("crm", W(60, "Salesforce or HubSpot")), ("years", R(6, 12, 25)), ("led_team", Y(True, 15))],
             jd=["Location: Mumbai (on site, 6 days)", "Experience: 6 to 12 years", "Own enterprise accounts in the west region.",
                 "Lead a team of three account executives."],
         )
@@ -416,10 +418,10 @@ class Demo:
         devops = self.job(
             "EMP005", title="DevOps Engineer", salary_min=Decimal("1400000"), salary_max=Decimal("2600000"),
             vacancy=1, working_days=5, work_mode=hybrid, location="Hyderabad", question_group="BACKEND_SCREEN",
-            resume_group="DATA_RESUME", authorisation_template_code="JOB_SENIOR",
-            criteria=[("tech_score", W(60, "Kubernetes and Terraform")), ("problem", W(40)), ("shifts", Y(True))],
-            resume=[("cloud", W(50, "AWS")), ("python", W(25, "Automation scripts")), ("sql", W(25)),
-                    ("data_cert", Y(False)), ("years", R(3, 8))],
+            resume_group="DATA_RESUME", resume_pass_mark=60, authorisation_template_code="JOB_SENIOR",
+            criteria=[("tech_score", W(50, "Kubernetes and Terraform")), ("problem", W(35)), ("shifts", Y(True, 15))],
+            resume=[("cloud", W(40, "AWS")), ("python", W(20, "Automation scripts")), ("sql", W(15)),
+                    ("data_cert", Y(False)), ("years", R(3, 8, 25))],
             jd=["Location: Hyderabad (hybrid)", "Experience: 3 to 8 years", "Run CI/CD, Kubernetes and AWS infrastructure.",
                 "Join the on-call rotation."],
         )
@@ -432,18 +434,18 @@ class Demo:
             "EMP006", title="QA Automation Engineer", salary_min=Decimal("700000"), salary_max=Decimal("1200000"),
             vacancy=2, working_days=5, work_mode=site, location="Chennai", question_group="GENERAL_SCREEN",
             authorisation_template_code="JOB_STANDARD",
-            criteria=[("tech_score", W(60, "Selenium or Playwright")), ("total_years", R(2, 5))],
+            criteria=[("tech_score", W(60, "Selenium or Playwright")), ("total_years", R(2, 5, 20))],
         )
 
         # 7. Graduate Software Engineer: published.
         graduate = self.job(
             "EMP005", title="Graduate Software Engineer", salary_min=Decimal("450000"), salary_max=Decimal("650000"),
             vacancy=10, working_days=5, work_mode=site, location="Pune", question_group="GENERAL_SCREEN",
-            resume_group="FRESHER_RESUME", authorisation_template_code="JOB_STANDARD",
-            criteria=[("problem", W(50, "Clears the coding test")), ("communication", W(25)), ("culture", W(25)),
-                      ("relocate", Y(True))],
-            resume=[("portfolio", W(50, "College or personal projects")), ("shipped", W(50, "Internship project")),
-                    ("grad_year", R(2025, 2026)), ("degree", Y(True))],
+            resume_group="FRESHER_RESUME", resume_pass_mark=50, authorisation_template_code="JOB_STANDARD",
+            criteria=[("problem", W(45, "Clears the coding test")), ("communication", W(20)), ("culture", W(20)),
+                      ("relocate", Y(True, 15))],
+            resume=[("portfolio", W(40, "College or personal projects")), ("shipped", W(35, "Internship project")),
+                    ("grad_year", R(2025, 2026, 15)), ("degree", Y(True, 10))],
             jd=["Location: Pune (on site)", "For 2025 and 2026 graduates", "Six-month training programme, then a product team.",
                 "Ten openings."],
         )
@@ -468,11 +470,11 @@ class Demo:
         ml = self.job(
             "EMP005", title="Machine Learning Engineer", salary_min=Decimal("2000000"), salary_max=Decimal("3500000"),
             vacancy=1, working_days=5, work_mode=hybrid, location="Bengaluru", question_group="DATA_SCREEN",
-            resume_group="DATA_RESUME", authorisation_template_code="JOB_SENIOR",
-            criteria=[("tech_score", W(40, "ML fundamentals")), ("design", W(30, "Model serving at scale")), ("domain", W(30, "NLP")),
-                      ("total_years", R(4, 9))],
-            resume=[("python", W(40, "PyTorch")), ("sql", W(20)), ("cloud", W(40, "GPU training on cloud")),
-                    ("data_cert", Y(False)), ("years", R(4, 9))],
+            resume_group="DATA_RESUME", resume_pass_mark=60, authorisation_template_code="JOB_SENIOR",
+            criteria=[("tech_score", W(35, "ML fundamentals")), ("design", W(25, "Model serving at scale")), ("domain", W(25, "NLP")),
+                      ("total_years", R(4, 9, 15))],
+            resume=[("python", W(40, "PyTorch")), ("sql", W(15)), ("cloud", W(30, "GPU training on cloud")),
+                    ("data_cert", Y(False)), ("years", R(4, 9, 15))],
             jd=["Location: Bengaluru (hybrid)", "Experience: 4 to 9 years", "Build resume screening and matching models.",
                 "Own model training and serving."],
         )
@@ -483,7 +485,7 @@ class Demo:
             "EMP006", title="HR Business Partner", salary_min=Decimal("1100000"), salary_max=Decimal("1700000"),
             vacancy=1, working_days=5, work_mode=site, location="Delhi", question_group="GENERAL_SCREEN",
             authorisation_template_code="JOB_FAST_TRACK",
-            criteria=[("communication", W(50)), ("domain", W(50, "Employee relations")), ("total_years", R(5, 10))],
+            criteria=[("communication", W(40)), ("domain", W(40, "Employee relations")), ("total_years", R(5, 10, 20))],
             jd=["Location: Delhi (on site)", "Experience: 5 to 10 years", "Partner with engineering leaders on people matters."],
         )
         self.submit("EMP006", hrbp)

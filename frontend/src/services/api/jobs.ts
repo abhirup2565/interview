@@ -69,6 +69,8 @@ export interface Job extends JobSummary {
   selection_criteria: JobCriteria[]
   resume_criteria_group: { id: number; code: string } | null
   resume_criteria: JobResumeCriteria[]
+  /** The resume score (out of 100) a CV needs to be suggested as Pass; required with resume criteria. */
+  resume_pass_mark: number | null
   jd_filename: string | null
   authorisation_request_id: number | null
   is_editable: boolean
@@ -96,6 +98,7 @@ export interface JobFields {
   location: string | null
   question_group_id: number | null
   resume_criteria_group_id: number | null
+  resume_pass_mark?: number | null
   authorisation_template_code: string | null
 }
 

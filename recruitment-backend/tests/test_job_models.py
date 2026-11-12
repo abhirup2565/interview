@@ -114,7 +114,7 @@ def test_seeds_match_the_codes_in_python(db):
         ("READ", "SELECTION_CRITERIA"), ("READ", "RESUME_CRITERIA"), ("READ", "RESUME_CRITERIA_CATEGORY"),
         ("READ", "RESUME_CRITERIA_GROUP"),
         ("CREATE", "AUTHORISATION_REQUEST"), ("READ", "AUTHORISATION_REQUEST"),
-        ("READ", "CANDIDATE"), ("READ", "APPLICATION"), ("READ", "INBOUND_EMAIL"),
+        ("READ", "CANDIDATE"), ("READ", "APPLICATION"), ("READ", "INBOUND_EMAIL"), ("READ", "SCREENING"),
     }
 
 
@@ -168,6 +168,8 @@ def test_job_checks(db, setup):
     expect_db_error(db, new_job(setup, version=0))
     expect_db_error(db, new_job(setup, work_mode=WorkMode.ONSITE, location=None))
     expect_db_error(db, new_job(setup, work_mode=WorkMode.HYBRID, location=""))
+    expect_db_error(db, new_job(setup, resume_pass_mark=0))
+    expect_db_error(db, new_job(setup, resume_pass_mark=101))
 
 
 def test_enum_columns_reject_unknown_values(db, setup):

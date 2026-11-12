@@ -43,13 +43,15 @@ class ResourceCode(StrEnum):
     APPLICATION = "APPLICATION"
     # Owned by the Notification service: the application mails it received.
     INBOUND_EMAIL = "INBOUND_EMAIL"
+    # Owned by the Screening service: CV screening results (READ), re-running one (UPDATE).
+    SCREENING = "SCREENING"
 
 
 # Resources that belong to *other* services. Permissions are managed here (role screens), but
 # those services can't read this database, so a user's permissions on these resources are put
 # into their access token ("perms" claim, e.g. ["INBOUND_EMAIL:READ"]). Keep it short: tokens
 # travel with every request.
-TOKEN_RESOURCES: frozenset[str] = frozenset({ResourceCode.INBOUND_EMAIL})
+TOKEN_RESOURCES: frozenset[str] = frozenset({ResourceCode.INBOUND_EMAIL, ResourceCode.SCREENING})
 
 
 ADMIN_ROLE = "ADMIN"

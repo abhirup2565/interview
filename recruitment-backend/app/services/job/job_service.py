@@ -44,6 +44,7 @@ EDITABLE_FIELDS = {
     "location",
     "question_group_id",
     "resume_criteria_group_id",
+    "resume_pass_mark",
     "authorisation_template_code",
 }
 OPEN_STATUSES = (JobStatusCode.DRAFT.value, JobStatusCode.PENDING_APPROVAL.value)
@@ -120,6 +121,7 @@ class JobService:
         location: str | None = None,
         question_group_id: int | None = None,
         resume_criteria_group_id: int | None = None,
+        resume_pass_mark: int | None = None,
         authorisation_template_code: str | None = None,
     ) -> Job:
         """A new job: version 1, in draft, with the next code of the year (JOB-2026-0001)."""
@@ -138,6 +140,7 @@ class JobService:
             location=self._location(location),
             question_group_id=question_group_id,
             resume_criteria_group_id=resume_criteria_group_id,
+            resume_pass_mark=resume_pass_mark,
             authorisation_template_id=template.id,
             version=1,
         )
@@ -211,7 +214,7 @@ class JobService:
             row.selection_criteria = criteria
             row.set_audit_mixin_on_create()
             rows.append(row)
-        self._check_weightage([(r.selection_criteria.type, r.weightage) for r in rows], "Weighted criteria", complete=False)
+        self._check_weightage([r.weightage for r in rows], "Criteria weightages", complete=False)
         with transaction(self.db):
             job, ctx = self._lock(job_id)
             state_for(job).edit(ctx)
@@ -244,9 +247,7 @@ class JobService:
                 row.resume_criteria = criteria
                 row.set_audit_mixin_on_create()
                 rows.append(row)
-            self._check_weightage(
-                [(r.resume_criteria.type, r.weightage) for r in rows], "Weighted resume criteria", complete=False
-            )
+            self._check_weightage([r.weightage for r in rows], "Resume criteria weightages", complete=False)
             self._replace(job.resume_criteria, rows)
             job.set_audit_mixin_on_update()
         self.db.refresh(job)
@@ -428,6 +429,7 @@ class JobService:
             vacancy=source.vacancy,
             question_group_id=source.question_group_id,
             resume_criteria_group_id=source.resume_criteria_group_id,
+            resume_pass_mark=source.resume_pass_mark,
             working_days=source.working_days,
             work_mode=source.work_mode,
             location=source.location,
@@ -467,45 +469,67 @@ class JobService:
         return job
 
     @staticmethod
-    def _expected_values(criteria, item) -> dict:
+    def _needs_weightage(type_: SelectionCriteriaType, expected_yes_no: bool | None) -> bool:
+        """Every criterion that scores points has a weightage: WEIGHTED, RANGE and a YES_NO
+        expecting yes. A YES_NO expecting no means "not required": it scores nothing."""
+        return not (type_ == SelectionCriteriaType.YES_NO and expected_yes_no is False)
+
+    @classmethod
+    def _expected_values(cls, criteria, item) -> dict:
         """The expected-answer fields an item sets for its criterion's type (the rest stay empty).
         Works for selection and resume criteria alike."""
         label = f"Criterion {criteria.id} ({criteria.question})"
-        if criteria.type != SelectionCriteriaType.WEIGHTED and item.weightage is not None:
-            raise BadRequestException(f"{label}: only weighted criteria have a weightage")
         if criteria.type == SelectionCriteriaType.RANGE:
             if item.expected_min is None or item.expected_max is None:
                 raise BadRequestException(f"{label} needs an expected min and max")
             if item.expected_min > item.expected_max:
                 raise BadRequestException(f"{label}: the min can't be more than the max")
-            return {"expected_min": item.expected_min, "expected_max": item.expected_max}
-        if criteria.type == SelectionCriteriaType.YES_NO:
+            values = {"expected_min": item.expected_min, "expected_max": item.expected_max}
+        elif criteria.type == SelectionCriteriaType.YES_NO:
             if item.expected_yes_no is None:
                 raise BadRequestException(f"{label} needs an expected yes or no")
-            return {"expected_yes_no": item.expected_yes_no}
-        if item.weightage is None or not 1 <= item.weightage <= 100:
+            values = {"expected_yes_no": item.expected_yes_no}
+        else:
+            values = {"expected_answer": (item.expected_answer or "").strip() or None}
+
+        if not cls._needs_weightage(criteria.type, item.expected_yes_no):
+            if item.weightage is not None:
+                raise BadRequestException(f"{label}: an expected 'no' means not required, so it takes no weightage")
+        elif item.weightage is None or not 1 <= item.weightage <= 100:
             raise BadRequestException(f"{label} needs a weightage from 1 to 100")
-        return {"weightage": item.weightage, "expected_answer": (item.expected_answer or "").strip() or None}
+        else:
+            values["weightage"] = item.weightage
+        return values
 
     @staticmethod
-    def _check_weightage(
-        rows: list[tuple[SelectionCriteriaType, int | None]], label: str, complete: bool = True
-    ) -> None:
+    def _check_weightage(weights: list[int | None], label: str, complete: bool = True) -> None:
         """While editing, weightages may add up to less than 100 (criteria are set one at a time)
         but never more. To send the job for approval they must add up to exactly 100."""
-        weights = [weight or 0 for type_, weight in rows if type_ == SelectionCriteriaType.WEIGHTED]
-        total = sum(weights)
+        given = [weight for weight in weights if weight is not None]
+        total = sum(given)
         if total > 100:
             raise BadRequestException(f"{label} can't add up to more than 100 (now {total})")
-        if complete and weights and total != 100:
+        if complete and given and total != 100:
             raise BadRequestException(f"{label} must add up to 100 (now {total})")
+
+    @classmethod
+    def _check_weights_given(cls, rows: list[tuple[SelectionCriteriaType, bool | None, int | None, str]]) -> None:
+        """Rows saved before RANGE and YES_NO took a weightage (a draft from then) need one now."""
+        missing = [question for type_, yes_no, weight, question in rows
+                   if weight is None and cls._needs_weightage(type_, yes_no)]
+        if missing:
+            raise BadRequestException(
+                "Give these criteria a weightage (range and yes criteria score points too now): " + ", ".join(missing)
+            )
 
     def _check_complete(self, job: Job) -> None:
         """What a job needs before it can be sent for approval. (Questions are only attached;
         their answers come from elsewhere.)"""
-        self._check_weightage(
-            [(row.selection_criteria.type, row.weightage) for row in job.selection_criteria], "Weighted criteria"
+        self._check_weights_given(
+            [(row.selection_criteria.type, row.expected_yes_no, row.weightage, row.selection_criteria.question)
+             for row in job.selection_criteria]
         )
+        self._check_weightage([row.weightage for row in job.selection_criteria], "Criteria weightages")
         if job.resume_criteria_group_id is not None:
             needed = self.resume_groups.criteria_ids(job.resume_criteria_group_id)
             have = {row.resume_criteria_id for row in job.resume_criteria}
@@ -514,9 +538,13 @@ class JobService:
                 raise BadRequestException(
                     f"Set the expected answer of every resume criterion first (missing: {', '.join(map(str, missing))})"
                 )
-            self._check_weightage(
-                [(row.resume_criteria.type, row.weightage) for row in job.resume_criteria], "Weighted resume criteria"
+            self._check_weights_given(
+                [(row.resume_criteria.type, row.expected_yes_no, row.weightage, row.resume_criteria.question)
+                 for row in job.resume_criteria]
             )
+            self._check_weightage([row.weightage for row in job.resume_criteria], "Resume criteria weightages")
+            if job.resume_pass_mark is None:
+                raise BadRequestException("Set the resume pass mark (1 to 100) first")
 
     @staticmethod
     def _validate_fields(job: Job) -> None:
@@ -531,6 +559,8 @@ class JobService:
             raise BadRequestException("Working days must be from 1 to 7 per week")
         if job.work_mode != WorkMode.REMOTE and not job.location:
             raise BadRequestException("Give a location for an on-site or hybrid job")
+        if job.resume_pass_mark is not None and not 1 <= job.resume_pass_mark <= 100:
+            raise BadRequestException("The resume pass mark must be from 1 to 100")
 
     def _template(self, code: str) -> AuthorisationTemplate:
         template = self.templates.get_by_code(code)

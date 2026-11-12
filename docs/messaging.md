@@ -143,6 +143,25 @@ into a small shared library package.
 [gateway/README.md](../gateway/README.md)). Notification holds no secret. It can't see Recruitment's
 sessions table, so a signed-out session's token keeps working here until it expires (15 minutes).
 
+## The Screening service (`screening-backend/`)
+
+The third service: it reads each new application's CV against the job's resume criteria (see
+[cv-screening.md](cv-screening.md)). Built from the same copied plumbing.
+
+| Event | From → to | Queue |
+|---|---|---|
+| `application.received` | Recruitment → Screening | `screening.events` |
+| `screening.completed` | Screening → Recruitment | `recruitment.events` |
+
+Its worker runs a second thread next to the consumer: the **screener**, which picks up PENDING
+screenings. The message handler only queues the screening, so a slow or refused AI call never
+holds a RabbitMQ message: retrying is the screener's job (a row with `next_attempt_at`).
+
+Database `screening_db` (user `screen_app`), worker `screening-worker`, logs and traces as
+`screening-backend` / `screening-worker`.
+
+## Running Notification on your machine
+
 **Running it on your machine** (outside Docker): `notification-backend/.env` (git-ignored) points
 at `notification_db` as root, and `AUTH_JWKS_URL` at Recruitment on `localhost:8000`. Tests use `notification_db_test`:
 

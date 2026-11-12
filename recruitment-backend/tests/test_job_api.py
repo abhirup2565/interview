@@ -112,12 +112,19 @@ def test_full_job_flow(client, admin_headers, setup, storage_root):
     blocked = client.post(f"{API}/jobs/{job_id}/submit", headers=h)
     assert blocked.status_code == 400 and "every resume criterion" in blocked.json()["message"]
     job = ok(client.put(f"{API}/jobs/{job_id}/resume-criteria", json={"items": [
-        {"resume_criteria_id": skills, "weightage": 100, "expected_answer": "Django"},
-        {"resume_criteria_id": degree, "expected_yes_no": True},
+        {"resume_criteria_id": skills, "weightage": 70, "expected_answer": "Django"},
+        {"resume_criteria_id": degree, "expected_yes_no": True, "weightage": 30},
     ]}, headers=h))
     assert [(r["is_set"], r["weightage"], r["expected_yes_no"]) for r in job["resume_criteria"]] == [
-        (True, 100, None), (True, None, True)]
+        (True, 70, None), (True, 30, True)]
     assert job["resume_criteria_group"]["code"] == "BACKEND_RESUME"
+    # The resume pass mark: required with resume criteria, 1 to 100.
+    assert job["resume_pass_mark"] is None
+    blocked = client.post(f"{API}/jobs/{job_id}/submit", headers=h)
+    assert blocked.status_code == 400 and "resume pass mark" in blocked.json()["message"]
+    assert client.patch(f"{API}/jobs/{job_id}", json={"resume_pass_mark": 0}, headers=h).status_code == 422
+    job = ok(client.patch(f"{API}/jobs/{job_id}", json={"resume_pass_mark": 60}, headers=h))
+    assert job["resume_pass_mark"] == 60
 
     job = ok(client.post(f"{API}/jobs/{job_id}/jd", files={"file": ("Backend JD.pdf", b"%PDF-1.4 hello", "application/pdf")},
                          headers=h))

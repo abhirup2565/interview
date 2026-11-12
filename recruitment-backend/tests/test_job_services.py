@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from app.models.authorisation import AuthorisationRequest, AuthorisationStatus
 from app.models.events import OutboxEvent
-from app.models.job import Job, JobAuthorisationHistory, JobQuestionAnswer, WorkMode
+from app.models.job import Job, JobAuthorisationHistory, JobQuestionAnswer, JobSelectionCriteria, WorkMode
 from app.services.job import CriteriaInput, ResumeCriteriaInput
 from tests.job_helpers import (  # noqa: F401  (world is a fixture)
     RECRUITER,
@@ -71,11 +71,12 @@ def test_create_job_validates_fields(world, overrides, message):
         make_job(world, **overrides)
 
 
-def resume_items(world, skills=60, projects=40, years=(1, 5)):
+def resume_items(world, skills=50, projects=30, years=(1, 5), years_weight=20):
     return [
         ResumeCriteriaInput(world.r_skills.id, weightage=skills, expected_answer="Django"),
         ResumeCriteriaInput(world.r_projects.id, weightage=projects),
-        ResumeCriteriaInput(world.r_years.id, expected_min=Decimal(years[0]), expected_max=Decimal(years[1])),
+        ResumeCriteriaInput(world.r_years.id, expected_min=Decimal(years[0]), expected_max=Decimal(years[1]),
+                            weightage=years_weight),
     ]
 
 
@@ -103,34 +104,57 @@ def test_criteria_rules(world):
         world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.years.id, Decimal("5"), Decimal("2"))])
     with pytest.raises(BadRequestException, match="yes or no"):
         world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.notice.id)])
-    with pytest.raises(BadRequestException, match="only weighted"):
-        world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.notice.id, expected_yes_no=True, weightage=10)])
+    # Every criterion that scores has a weightage: range and yes ones too...
+    with pytest.raises(BadRequestException, match="needs a weightage from 1 to 100"):
+        world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.years.id, Decimal("3"), Decimal("8"))])
+    with pytest.raises(BadRequestException, match="needs a weightage from 1 to 100"):
+        world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.notice.id, expected_yes_no=True)])
+    # ...but an expected "no" means not required: it takes none.
+    with pytest.raises(BadRequestException, match="not required, so it takes no weightage"):
+        world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.notice.id, expected_yes_no=False, weightage=10)])
     with pytest.raises(BadRequestException, match="more than 100 \\(now 110\\)"):
         world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.design.id, weightage=60),
-                                                   CriteriaInput(world.coding.id, weightage=50)])
+                                                   CriteriaInput(world.years.id, Decimal("1"), Decimal("2"), weightage=50)])
     # Less than 100 is fine while editing (criteria are added one at a time)...
     world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.design.id, weightage=60)])
     # ...but not when sending for approval.
-    with pytest.raises(BadRequestException, match="must add up to 100 \\(now 60\\)"):
+    with pytest.raises(BadRequestException, match="Criteria weightages must add up to 100 \\(now 60\\)"):
         submit(world, job)
     with pytest.raises(BadRequestException, match="only be added once"):
         world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.design.id, weightage=100)] * 2)
 
     items = [
-        CriteriaInput(world.years.id, Decimal("3"), Decimal("8"), expected_yes_no=True),  # yes/no is cleared
-        CriteriaInput(world.design.id, weightage=60, expected_answer=" Strong "),
-        CriteriaInput(world.coding.id, weightage=40),
-        CriteriaInput(world.notice.id, expected_yes_no=False),
+        CriteriaInput(world.years.id, Decimal("3"), Decimal("8"), expected_yes_no=True, weightage=20),  # yes/no cleared
+        CriteriaInput(world.design.id, weightage=50, expected_answer=" Strong "),
+        CriteriaInput(world.coding.id, weightage=20),
+        CriteriaInput(world.notice.id, expected_yes_no=True, weightage=10),
     ]
     job = world.jobs.set_selection_criteria(job.id, items)
     job = world.jobs.set_selection_criteria(job.id, items)  # replacing with the same criteria works
     assert [(c.selection_criteria_id, c.expected_yes_no, c.weightage, c.expected_answer)
             for c in job.selection_criteria] == [
-        (world.years.id, None, None, None),
-        (world.design.id, None, 60, "Strong"),
-        (world.coding.id, None, 40, None),
-        (world.notice.id, False, None, None),
+        (world.years.id, None, 20, None),
+        (world.design.id, None, 50, "Strong"),
+        (world.coding.id, None, 20, None),
+        (world.notice.id, True, 10, None),
     ]
+    # Every type counts towards the 100; an expected "no" adds nothing.
+    world.jobs.set_selection_criteria(job.id, items[:3] + [CriteriaInput(world.notice.id, expected_yes_no=False)])
+    with pytest.raises(BadRequestException, match="must add up to 100 \\(now 90\\)"):
+        submit(world, job)
+    world.jobs.set_selection_criteria(job.id, items)
+    assert submit(world, job).status.code == "PENDING_APPROVAL"
+
+
+def test_drafts_saved_under_the_old_rules_need_weights_before_submitting(world):
+    job = make_job(world)
+    world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.design.id, weightage=100)])
+    # A range row saved before range criteria took a weightage:
+    world.db.add(audited(JobSelectionCriteria(job_id=job.id, selection_criteria_id=world.years.id,
+                                              expected_min=Decimal("1"), expected_max=Decimal("3"))))
+    world.db.commit()
+    with pytest.raises(BadRequestException, match="Give these criteria a weightage.*Years of Python"):
+        submit(world, job)
 
 
 def test_resume_criteria_rules(world):
@@ -145,10 +169,9 @@ def test_resume_criteria_rules(world):
         world.jobs.set_resume_criteria(job.id, resume_items(world)[:1] * 2)
     with pytest.raises(BadRequestException, match="min and max"):
         world.jobs.set_resume_criteria(job.id, [ResumeCriteriaInput(world.r_years.id, expected_min=Decimal(1))])
-    with pytest.raises(BadRequestException, match="only weighted"):
-        world.jobs.set_resume_criteria(job.id, [ResumeCriteriaInput(world.r_years.id, Decimal(1), Decimal(2),
-                                                                    weightage=5)])
-    with pytest.raises(BadRequestException, match="Weighted resume criteria can't add up to more than 100"):
+    with pytest.raises(BadRequestException, match="needs a weightage from 1 to 100"):
+        world.jobs.set_resume_criteria(job.id, [ResumeCriteriaInput(world.r_years.id, Decimal(1), Decimal(2))])
+    with pytest.raises(BadRequestException, match="Resume criteria weightages can't add up to more than 100"):
         world.jobs.set_resume_criteria(job.id, resume_items(world, skills=70, projects=40))
 
     # Some criteria may be left for later while editing...
@@ -156,16 +179,23 @@ def test_resume_criteria_rules(world):
     with pytest.raises(BadRequestException, match=f"missing: {world.r_projects.id}, {world.r_years.id}"):
         submit(world, job)
     # ...and weights under 100 save, but can't be sent.
-    world.jobs.set_resume_criteria(job.id, resume_items(world, skills=50, projects=40))
-    with pytest.raises(BadRequestException, match="Weighted resume criteria must add up to 100 \\(now 90\\)"):
+    world.jobs.set_resume_criteria(job.id, resume_items(world, skills=50, projects=20))
+    with pytest.raises(BadRequestException, match="Resume criteria weightages must add up to 100 \\(now 90\\)"):
         submit(world, job)
 
     job = world.jobs.set_resume_criteria(job.id, resume_items(world))
     assert [(r.resume_criteria_id, r.weightage, r.expected_answer, r.expected_min) for r in job.resume_criteria] == [
-        (world.r_skills.id, 60, "Django", None),
-        (world.r_projects.id, 40, None, None),
-        (world.r_years.id, None, None, Decimal("1.00")),
+        (world.r_skills.id, 50, "Django", None),
+        (world.r_projects.id, 30, None, None),
+        (world.r_years.id, 20, None, Decimal("1.00")),
     ]
+    # The pass mark comes with the resume criteria.
+    with pytest.raises(BadRequestException, match="resume pass mark"):
+        submit(world, job)
+    with pytest.raises(BadRequestException, match="pass mark must be from 1 to 100"):
+        world.jobs.update_job(job.id, resume_pass_mark=101)
+    job = world.jobs.update_job(job.id, resume_pass_mark=60)
+    assert job.resume_pass_mark == 60
     assert submit(world, job).status.code == "PENDING_APPROVAL"
 
 
@@ -270,7 +300,8 @@ def test_submit_is_atomic_when_the_request_cannot_start(world):
 # ---------- Versions ----------
 
 def test_new_version_copies_the_job_and_publishing_archives_the_old_one(world):
-    job = make_job(world, question_group_id=world.group.id, resume_criteria_group_id=world.resume_group.id)
+    job = make_job(world, question_group_id=world.group.id, resume_criteria_group_id=world.resume_group.id,
+                   resume_pass_mark=55)
     world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.design.id, weightage=100)])
     world.jobs.set_resume_criteria(job.id, resume_items(world))
     world.jobs.upload_jd(job.id, io.BytesIO(b"%PDF v1"), "jd.pdf")
@@ -285,7 +316,8 @@ def test_new_version_copies_the_job_and_publishing_archives_the_old_one(world):
     assert [c.weightage for c in v2.selection_criteria] == [100]
     assert (v2.question_group_id, v2.resume_criteria_group_id) == (world.group.id, world.resume_group.id)
     assert [(r.resume_criteria_id, r.weightage) for r in v2.resume_criteria] == [
-        (world.r_skills.id, 60), (world.r_projects.id, 40), (world.r_years.id, None)]
+        (world.r_skills.id, 50), (world.r_projects.id, 30), (world.r_years.id, 20)]
+    assert v2.resume_pass_mark == 55
     assert v2.authorisation_request_id is None
 
     world.jobs.update_job(v2.id, vacancy=5)

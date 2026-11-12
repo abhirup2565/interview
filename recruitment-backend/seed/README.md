@@ -39,6 +39,8 @@ already exist. Run these once on a database created before the change:
 
 - `migrations/2026-11-01_jobs_resume_group.sql` – adds `jobs.resume_criteria_group_id`
 - `migrations/2026-11-06_candidates_from_email.sql` – drops the old `candidates` table (full_name, position_applied); the API recreates it with first_name, last_name, email, phone, source
+- `migrations/2026-11-09_jobs_resume_pass_mark.sql` – adds `jobs.resume_pass_mark` (1–100, the resume score a CV needs to be suggested as PASS)
+- `migrations/2026-11-10_applications_screening.sql` – adds the CV screening's outcome to `applications` (status, score, pass mark, suggestion, screened_at); then re-run `role_access` for the new SCREENING resource
 
 Run them all from the `recruitment-backend` folder with the MySQL client:
 

@@ -1,0 +1,59 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 892 >>
+stream
+BT
+/F1 11 Tf
+72 760 Td
+(Asha Rao) Tj
+0 -16 Td
+(asha.rao@example.com | +91 98200 11111 | Pune) Tj
+0 -16 Td
+(Summary: Backend engineer with 7 years of experience building Python services.) Tj
+0 -16 Td
+(Experience) Tj
+0 -16 Td
+(Senior Backend Engineer, Example Payments \(2021 - 2025\)) Tj
+0 -16 Td
+(Built and ran FastAPI services in production handling 2 million requests a day.) Tj
+0 -16 Td
+(Owned the refunds service end to end: design, build, release and on-call.) Tj
+0 -16 Td
+(Designed the PostgreSQL schema for ledgers and wrote the migrations.) Tj
+0 -16 Td
+(Backend Engineer, Sample Retail \(2018 - 2021\)) Tj
+0 -16 Td
+(Developed Django REST APIs for the order system; tuned MySQL queries and indexes.) Tj
+0 -16 Td
+(Education: B.Tech in Computer Science, Example Institute of Technology, 2018) Tj
+0 -16 Td
+(Skills: Python, FastAPI, Django, PostgreSQL, MySQL, Docker, Redis) Tj
+0 -16 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001184 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1254
+%%EOF

@@ -35,6 +35,9 @@ class Job(AuditMixin, Base):
         CheckConstraint(
             "work_mode = 'REMOTE' OR (location IS NOT NULL AND location <> '')", name="ck_job_location"
         ),
+        CheckConstraint(
+            "resume_pass_mark IS NULL OR resume_pass_mark BETWEEN 1 AND 100", name="ck_job_resume_pass_mark"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -54,6 +57,9 @@ class Job(AuditMixin, Base):
     resume_criteria_group_id: Mapped[int | None] = mapped_column(
         ForeignKey("resume_criteria_groups.id", ondelete="RESTRICT"), default=None, index=True
     )
+    # The resume score (out of 100) a CV needs to be suggested as PASS. Required, with the
+    # resume criteria, before the job is sent for approval.
+    resume_pass_mark: Mapped[int | None] = mapped_column(SmallInteger, default=None)
     working_days: Mapped[int] = mapped_column(SmallInteger)  # per week
     work_mode: Mapped[WorkMode] = mapped_column(enum_column_type(WorkMode))
     location: Mapped[str | None] = mapped_column(String(150), default=None)

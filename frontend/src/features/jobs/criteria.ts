@@ -8,10 +8,18 @@ export const CRITERIA_TYPE_LABELS: Record<SelectionCriteriaType, string> = {
   YES_NO: 'Yes / No',
 }
 
-/** Sum of the weighted criteria's weightages (must be 100 when there are any). */
-export function weightTotal(rows: Pick<JobCriteria, 'type' | 'weightage'>[]): { total: number; hasWeighted: boolean } {
-  const weighted = rows.filter((row) => row.type === 'WEIGHTED')
-  return { total: weighted.reduce((sum, row) => sum + (row.weightage ?? 0), 0), hasWeighted: weighted.length > 0 }
+/**
+ * Every criterion that scores points has a weightage: Weighted, Range, and Yes / No expecting
+ * "Yes". A Yes / No expecting "No" means "not required": it scores nothing and takes none.
+ */
+export function needsWeightage(type: SelectionCriteriaType, expectedYesNo: boolean | null): boolean {
+  return !(type === 'YES_NO' && expectedYesNo === false)
+}
+
+/** Sum of every criterion's weightage (must be 100 when there are any). */
+export function weightTotal(rows: Pick<JobCriteria, 'weightage'>[]): { total: number; hasWeights: boolean } {
+  const weights = rows.map((row) => row.weightage).filter((weight): weight is number => weight !== null)
+  return { total: weights.reduce((sum, weight) => sum + weight, 0), hasWeights: weights.length > 0 }
 }
 
 /** The expected-answer fields of a saved row, as an editing row would hold them. */
@@ -38,8 +46,13 @@ const num = (value: unknown): number | null => (value === null || value === unde
 
 /** The expected-answer fields a criterion's type uses, from an editing row's values. */
 export function expectedFrom(type: SelectionCriteriaType, values: DataTableDraft): ExpectedValues {
-  if (type === 'RANGE') return { expected_min: num(values.expected_min), expected_max: num(values.expected_max) }
-  if (type === 'YES_NO') return { expected_yes_no: yesNo(values.expected_yes_no) }
+  if (type === 'RANGE') {
+    return { expected_min: num(values.expected_min), expected_max: num(values.expected_max), weightage: num(values.weightage) }
+  }
+  if (type === 'YES_NO') {
+    const expected = yesNo(values.expected_yes_no)
+    return needsWeightage(type, expected) ? { expected_yes_no: expected, weightage: num(values.weightage) } : { expected_yes_no: expected }
+  }
   return {
     weightage: num(values.weightage),
     expected_answer: typeof values.expected_answer === 'string' && values.expected_answer.trim() ? values.expected_answer.trim() : null,
@@ -83,9 +96,12 @@ export function validateCriteriaRow(type: SelectionCriteriaType | undefined, val
     if (min !== null && max !== null && min > max) errors.expected_max = "Can't be less than the minimum"
   } else if (type === 'YES_NO') {
     if (yesNo(values.expected_yes_no) === null) errors.expected_yes_no = 'Choose yes or no'
-  } else {
-    const weight = num(values.weightage)
+  }
+  const weight = num(values.weightage)
+  if (needsWeightage(type, yesNo(values.expected_yes_no))) {
     if (weight === null || !Number.isInteger(weight) || weight < 1 || weight > 100) errors.weightage = 'Enter 1 to 100'
+  } else if (weight !== null) {
+    errors.weightage = 'Leave empty: “No” means not required'
   }
   return errors
 }

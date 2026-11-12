@@ -6,8 +6,9 @@ import { formatUtc } from '@/features/authorisation/status'
 import { CvButton } from '@/features/candidates/components/CvButton'
 import { useApplications } from '@/features/candidates/hooks'
 import { APPLICATION_STATUS_VARIANT } from '@/features/candidates/status'
+import { ScreeningCell } from '@/features/screening/components/ScreeningCell'
 import { friendlyError, isForbidden } from '@/lib/api-errors'
-import type { Application } from '@/services/api/candidates'
+import type { Application, ApplicationListParams } from '@/services/api/candidates'
 import type { Job } from '@/services/api/jobs'
 
 const helper = createDataTableColumnHelper<Application>()
@@ -29,6 +30,11 @@ const columns = helper.columns([
     header: 'Received',
     cell: (context) => <span className="whitespace-nowrap">{formatUtc(context.getValue())}</span>,
   }),
+  helper.display({
+    id: 'screening',
+    header: 'CV screening',
+    cell: ({ row }) => <ScreeningCell application={row.original} />,
+  }),
   helper.accessor('status', {
     header: 'Status',
     cell: ({ row }) => row.original.status_name,
@@ -49,9 +55,13 @@ export function JobApplicationsTab({ job }: { job: Job }) {
   const navigate = useNavigate()
   const [pagination, setPagination] = useState<DataTablePagination>({ pageIndex: 0, pageSize: 25 })
   const [search, setSearch] = useState('')
+  const [order, setOrder] = useState<NonNullable<ApplicationListParams['order']>>('newest')
+  const [suggestion, setSuggestion] = useState<ApplicationListParams['suggestion']>()
   const applications = useApplications({
     jobCode: job.job_code,
     search,
+    order,
+    suggestion,
     skip: pagination.pageIndex * pagination.pageSize,
     limit: pagination.pageSize,
   })
@@ -62,6 +72,40 @@ export function JobApplicationsTab({ job }: { job: Job }) {
         Candidates apply by mailing their resume with <span className="font-mono">job id: {job.job_code}</span> while the
         job is published. Applications to every version of this job are listed.
       </p>
+      <div className="flex flex-wrap items-center gap-4 text-sm">
+        <label className="flex items-center gap-2 text-slate-600">
+          Order
+          <select
+            value={order}
+            onChange={(event) => {
+              setOrder(event.target.value as typeof order)
+              setPagination((page) => ({ ...page, pageIndex: 0 }))
+            }}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900"
+          >
+            <option value="newest">Newest first</option>
+            <option value="score">Highest screening score</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-slate-600">
+          Suggestion
+          <select
+            value={suggestion ?? ''}
+            onChange={(event) => {
+              setSuggestion((event.target.value || undefined) as typeof suggestion)
+              setPagination((page) => ({ ...page, pageIndex: 0 }))
+            }}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900"
+          >
+            <option value="">Any</option>
+            <option value="PASS">Pass</option>
+            <option value="BELOW">Below</option>
+          </select>
+        </label>
+        <p className="text-xs text-slate-500">
+          CV screening scores are suggestions from an AI reading of the resume: a person decides.
+        </p>
+      </div>
       <DataTable
         caption={`Applications for ${job.job_code}`}
         columns={columns}

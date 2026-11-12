@@ -14,6 +14,15 @@ export interface CandidateRef {
   phone: string
 }
 
+/** The CV screening's outcome (from the Screening service). A suggestion: a person decides. */
+export interface ApplicationScreening {
+  status: 'DONE' | 'UNREADABLE' | 'NO_CRITERIA' | 'FAILED'
+  score: string | null // out of 100, e.g. "75.00"
+  pass_mark: number | null
+  suggestion: 'PASS' | 'BELOW' | null
+  screened_at: string
+}
+
 export interface Application extends Audit {
   id: number
   candidate: CandidateRef
@@ -26,6 +35,8 @@ export interface Application extends Audit {
   cv_filename: string
   inbound_email_id: number
   received_at: string
+  /** null until the CV has been screened */
+  screening: ApplicationScreening | null
 }
 
 export interface CandidateApplication {
@@ -53,6 +64,10 @@ export interface PageParams {
 export interface ApplicationListParams extends PageParams {
   jobCode?: string
   status?: ApplicationStatusCode
+  /** the CV screening's suggestion */
+  suggestion?: 'PASS' | 'BELOW'
+  /** newest first (default), or highest screening score first */
+  order?: 'newest' | 'score'
 }
 
 export const candidatesApi = {
@@ -62,10 +77,19 @@ export const candidatesApi = {
 }
 
 export const applicationsApi = {
-  list: ({ skip, limit, search, jobCode, status }: ApplicationListParams = {}) =>
+  list: ({ skip, limit, search, jobCode, status, suggestion, order }: ApplicationListParams = {}) =>
     apiGetList<Application>('/applications', {
-      params: { skip, limit, search: search || undefined, job_code: jobCode || undefined, status: status || undefined },
+      params: {
+        skip,
+        limit,
+        search: search || undefined,
+        job_code: jobCode || undefined,
+        status: status || undefined,
+        suggestion: suggestion || undefined,
+        order: order && order !== 'newest' ? order : undefined,
+      },
     }),
+  get: (id: number) => apiGet<Application>(`/applications/${id}`),
   /** Fetch the resume with the user's token and save it under the name the candidate sent. */
   downloadCv: async (id: number, fallbackName = 'resume.pdf') => {
     const response = await http.get<Blob>(`/applications/${id}/cv`, { responseType: 'blob' })

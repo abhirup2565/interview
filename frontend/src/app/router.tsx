@@ -16,6 +16,7 @@ import { JobsPage } from '@/features/jobs/pages/JobsPage'
 import { NewJobPage } from '@/features/jobs/pages/NewJobPage'
 import { QuestionBankPage } from '@/features/question-bank/pages/QuestionBankPage'
 import { ResumeCriteriaPage } from '@/features/resume-criteria/pages/ResumeCriteriaPage'
+import { ApplicationScreeningPage } from '@/features/screening/pages/ApplicationScreeningPage'
 import { RoleAssignmentPage } from '@/features/role-access/pages/RoleAssignmentPage'
 import { UsersPage } from '@/features/users/pages/UsersPage'
 
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
       { path: '/jobs/:jobId', element: <JobDetailPage /> },
       { path: '/candidates', element: <CandidatesPage /> },
       { path: '/candidates/:candidateId', element: <CandidateDetailPage /> },
+      { path: '/applications/:applicationId/screening', element: <ApplicationScreeningPage /> },
       { path: '/incoming-mails', element: <InboundEmailsPage /> },
       { path: '/question-bank', element: <QuestionBankPage /> },
       { path: '/resume-criteria', element: <ResumeCriteriaPage /> },

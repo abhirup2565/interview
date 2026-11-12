@@ -26,6 +26,7 @@ function makeJob(allowed: JobAction[]): Job {
     selection_criteria: [],
     resume_criteria_group: null,
     resume_criteria: [],
+    resume_pass_mark: null,
     jd_filename: null,
     authorisation_request_id: null,
     is_editable: allowed.includes('edit'),

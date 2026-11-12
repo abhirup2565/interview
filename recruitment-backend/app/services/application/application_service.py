@@ -1,6 +1,7 @@
 """Reading applications, and their resumes."""
 
 from pathlib import PurePath
+from typing import Literal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
@@ -29,8 +30,14 @@ class ApplicationService:
         search: str | None = None,
         skip: int = 0,
         limit: int = 25,
+        suggestion: str | None = None,
+        order: Literal["newest", "score"] = "newest",
     ) -> tuple[list[Application], int]:
+        """`suggestion`: PASS or BELOW (the CV screening's). `order`: newest first, or highest
+        screening score first (applications not scored yet come last, newest first)."""
         query = select(Application).join(Candidate, Candidate.id == Application.candidate_id)
+        if suggestion:
+            query = query.where(Application.screening_suggestion == suggestion)
         if job_code:
             query = query.where(Application.job_code == job_code.strip().upper())
         if status is not None:
@@ -42,9 +49,11 @@ class ApplicationService:
             query = query.where(or_(Candidate.first_name.ilike(like), Candidate.last_name.ilike(like),
                                     Candidate.email.ilike(like)))
         total = self.db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        newest = (Application.received_at.desc(), Application.id.desc())
+        ordering = (Application.screening_score.is_(None), Application.screening_score.desc(), *newest) if order == "score" else newest
         items = self.db.scalars(
             query.options(joinedload(Application.candidate), joinedload(Application.job), joinedload(Application.status))
-            .order_by(Application.received_at.desc(), Application.id.desc())
+            .order_by(*ordering)
             .offset(skip).limit(limit)
         ).all()
         return list(items), total

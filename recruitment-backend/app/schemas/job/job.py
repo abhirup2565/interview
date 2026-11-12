@@ -20,6 +20,7 @@ Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=15
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 Vacancy = Annotated[int, Field(ge=1, le=10000)]
 WorkingDays = Annotated[int, Field(ge=1, le=7)]
+PassMark = Annotated[int, Field(ge=1, le=100)]
 ExpectedAnswer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 
 
@@ -33,6 +34,7 @@ class JobCreate(BaseModel):
     location: Location | None = None
     question_group_id: PositiveInt | None = None
     resume_criteria_group_id: PositiveInt | None = None
+    resume_pass_mark: PassMark | None = None
     # Defaults to JOB_DEFAULT_AUTHORISATION_TEMPLATE (JOB_PUBLISH).
     authorisation_template_code: Code | None = None
 
@@ -44,7 +46,7 @@ class JobCreate(BaseModel):
 
 
 class JobUpdate(BaseModel):
-    """Only the fields sent are changed. location and the two group ids can be set to null."""
+    """Only the fields sent are changed. location, the two group ids and the pass mark can be set to null."""
 
     title: Title | None = None
     salary_min: Money | None = None
@@ -55,6 +57,7 @@ class JobUpdate(BaseModel):
     location: Location | None = None
     question_group_id: PositiveInt | None = None
     resume_criteria_group_id: PositiveInt | None = None
+    resume_pass_mark: PassMark | None = None
     authorisation_template_code: Code | None = None
 
     @model_validator(mode="after")
@@ -215,6 +218,7 @@ class JobOut(JobSummaryOut):
     selection_criteria: list[JobCriteriaOut]
     resume_criteria_group: QuestionGroupRef | None
     resume_criteria: list[JobResumeCriteriaOut]
+    resume_pass_mark: int | None  # the resume score a CV needs to be suggested as PASS
     jd_filename: str | None
     authorisation_request_id: int | None
     is_editable: bool
@@ -248,6 +252,7 @@ class JobOut(JobSummaryOut):
             if job.resume_criteria_group
             else None,
             resume_criteria=build_resume_rows(job),
+            resume_pass_mark=job.resume_pass_mark,
             jd_filename=PurePath(job.jd_path).name if job.jd_path else None,
             authorisation_request_id=job.authorisation_request_id,
             is_editable=state.is_editable,

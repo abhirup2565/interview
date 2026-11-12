@@ -20,6 +20,7 @@ from app.core.telemetry import instrument_app, setup_telemetry, shutdown_telemet
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.messaging import RabbitMqPublisher
 from app.routes import api_router
+from app.routes.internal import screening as internal_screening
 from app.services.job import job_approval_observer
 
 setup_logging()  # first, so everything after this logs in the same format
@@ -98,6 +99,8 @@ def create_app() -> FastAPI:
     # look for it; a plain JWK Set, not wrapped in this API's standard response.
     app.add_route(JWKS_PATH, jwks_endpoint, methods=["GET"], include_in_schema=False)
     app.include_router(api_router, prefix=settings.API_PREFIX)
+    # Service-to-service routes: service tokens only, never routed by the gateway.
+    app.include_router(internal_screening.router)
     instrument_app(app, engine)  # a span per request and per SQL query (if OTEL_ENABLED)
     return app
 

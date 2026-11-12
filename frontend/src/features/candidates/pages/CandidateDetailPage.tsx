@@ -89,7 +89,12 @@ export function CandidateDetailPage() {
                 </div>
                 <p className="text-sm text-slate-500">Received {formatUtc(application.received_at)}</p>
               </div>
-              <CvButton applicationId={application.id} filename={application.cv_filename} />
+              <div className="flex items-center gap-3">
+                <Link to={`/applications/${application.id}/screening`} className="text-sm font-medium text-brand-700 hover:underline">
+                  CV screening
+                </Link>
+                <CvButton applicationId={application.id} filename={application.cv_filename} />
+              </div>
             </li>
           ))}
         </ul>

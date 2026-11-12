@@ -2,6 +2,7 @@
 from application mails)."""
 
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +19,24 @@ class CandidateRef(BaseModel):
     phone: str
 
 
+class ApplicationScreening(BaseModel):
+    """The CV screening's outcome (from the Screening service). A suggestion: a person decides."""
+
+    status: str                 # DONE, UNREADABLE, NO_CRITERIA, FAILED
+    score: Decimal | None       # out of 100, when DONE
+    pass_mark: int | None
+    suggestion: str | None      # PASS / BELOW; None without a pass mark
+    screened_at: datetime
+
+    @classmethod
+    def of(cls, application: Application) -> "ApplicationScreening | None":
+        if application.screening_status is None:
+            return None  # not screened yet
+        return cls(status=application.screening_status, score=application.screening_score,
+                   pass_mark=application.screening_pass_mark, suggestion=application.screening_suggestion,
+                   screened_at=application.screened_at)
+
+
 class ApplicationOut(AuditOut):
     id: int
     candidate: CandidateRef
@@ -30,11 +49,13 @@ class ApplicationOut(AuditOut):
     cv_filename: str
     inbound_email_id: int
     received_at: datetime
+    screening: ApplicationScreening | None  # None until the CV has been screened
 
     @classmethod
     def build(cls, application: Application) -> "ApplicationOut":
         c = application.candidate
         return cls(
+            screening=ApplicationScreening.of(application),
             id=application.id,
             candidate=CandidateRef(id=c.id, first_name=c.first_name, last_name=c.last_name, email=c.email, phone=c.phone),
             job_id=application.job_id,

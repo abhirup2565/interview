@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "hr-recruitment"  # the "iss" claim; the other services check it
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
+    # Services allowed to call the /internal routes, with the URL of their public keys (JWKS),
+    # e.g. {"screening": "http://screening:8000/.well-known/jwks.json"}. Each signs short-lived
+    # service tokens with its own private key (app/core/service_tokens.py). Empty: none allowed.
+    SERVICE_TOKEN_ISSUERS: dict[str, str] = {}
+    SERVICE_JWKS_CACHE_SECONDS: float = Field(default=300, gt=0)
+    SERVICE_JWKS_MIN_REFRESH_SECONDS: float = Field(default=30, ge=0)
 
     # Event outbox: events are delivered to observers by a background loop.
     OUTBOX_DISPATCH_ENABLED: bool = True

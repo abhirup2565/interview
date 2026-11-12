@@ -1,7 +1,8 @@
 # Everything that runs in Docker, started together with:  docker compose up -d --build
 #
-#   browser ──▶ gateway :8090 ──▶ backend / notification   (the API services publish no port:
-#                                                            the gateway is the only way in)
+#   browser ──▶ gateway :8090 ──▶ backend / notification / screening   (the API services publish
+#                                                            no port: the gateway is the only way in)
+#   screening ──service token──▶ backend:8000/internal/...  (Docker network only, never the gateway)
 #   services ──logs, traces (OTLP)──▶ otel-collector ─┬─▶ loki  (logs)   ─┐
 #      ▲                                            └─▶ tempo (traces) ─┼──▶ grafana
 #      └──── /metrics ◀── prometheus ──────────────────────────────────┘
@@ -32,12 +33,30 @@ x-recruitment-env: &recruitment-env
   MESSAGING_ENABLED: "true"                          # publish outbox events to RabbitMQ
   RABBITMQ_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
   FORWARDED_ALLOW_IPS: *gateway-ip                   # uvicorn: trust X-Forwarded-* only from the gateway
+  # Services that may call the /internal routes, with where their public keys are. The
+  # Screening service (step 3) signs its own service tokens; Recruitment checks them here.
+  SERVICE_TOKEN_ISSUERS: '{"screening": "http://screening:8000/.well-known/jwks.json"}'
 
 # Settings of the Notification service, shared by its API and its worker.
 x-notification-env: &notification-env
   DATABASE_URL: ${NOTIFICATION_DATABASE_URL:?set NOTIFICATION_DATABASE_URL in .env}
   # Recruitment's public keys, to check its tokens (over the Docker network, not the gateway).
   AUTH_JWKS_URL: http://backend:8000/.well-known/jwks.json
+  LOG_FORMAT: json
+  OTEL_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  ENVIRONMENT: docker
+  MESSAGING_ENABLED: "true"
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2F
+  FORWARDED_ALLOW_IPS: *gateway-ip
+
+# Settings of the Screening service, shared by its API and its worker.
+x-screening-env: &screening-env
+  DATABASE_URL: ${SCREENING_DATABASE_URL:?set SCREENING_DATABASE_URL in .env}
+  # People's tokens: checked with Recruitment's public keys.
+  AUTH_JWKS_URL: http://backend:8000/.well-known/jwks.json
+  # Recruitment's /internal routes, called with our own service tokens (keys/ below).
+  RECRUITMENT_INTERNAL_URL: http://backend:8000
   LOG_FORMAT: json
   OTEL_ENABLED: "true"
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -145,6 +164,54 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The Screening service: checks each application's CV against its job's resume criteria
+  # (the worker, step 4) and shows the results to HR (its API, step 5): /api/screening/v1/...
+  screening:
+    build: ./screening-backend
+    image: hr-recruitment/screening:dev
+    environment:
+      <<: *screening-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # No ports: reached through the gateway, and by Recruitment for our public key.
+    volumes:
+      - ./recruitment-backend/storage:/app/storage:ro   # the CVs (read only: this service never writes them)
+      - ./screening-backend/keys:/app/keys:ro           # our private key, for service tokens to Recruitment
+    networks: [observability]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+  # Consumes screening.events (step 4: application.received → read and score the CV).
+  screening-worker:
+    image: hr-recruitment/screening:dev
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *screening-env
+      SERVICE_NAME: screening-worker
+      OUTBOX_DISPATCH_ENABLED: "false"                   # the API dispatches the outbox
+      # Reading CVs with Gemini. Only the worker reads CVs, so only it gets the key. Without one
+      # the screener doesn't start and screenings wait as PENDING.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./recruitment-backend/storage:/app/storage:ro
+      - ./screening-backend/keys:/app/keys:ro           # the worker is the one that calls Recruitment
+    healthcheck:
+      disable: true                                      # the image's check calls the API, which the worker doesn't run
+    networks: [observability]
+    depends_on:
+      screening:
+        condition: service_healthy                       # the API creates the tables first
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Step 1 of candidate intake: the message broker. Services publish events to the
   # "hr.events" exchange; each service consumes its own queue.
   # Management UI: http://localhost:15672 (RABBITMQ_USER / RABBITMQ_PASSWORD from .env)
@@ -230,7 +297,7 @@ services:
     image: traefik:v3.7.16
     volumes:
       - ./gateway/traefik.yml:/etc/traefik/traefik.yml:ro   # Traefik's own settings
-      - ./gateway/dynamic.yml:/etc/traefik/dynamic.yml:ro   # the routes (re-read on save)
+      - ./gateway/dynamic.yml:/etc/traefik/dynamic.yml:ro   # the routes (after editing: docker compose restart gateway)
     ports:
       - "8090:80"                 # the gateway
       - "127.0.0.1:8081:8080"     # dashboard, only from this machine
@@ -242,7 +309,7 @@ services:
     networks:
       observability:
         ipv4_address: *gateway-ip   # fixed, so the services can trust it (x-gateway-ip above)
-    depends_on: [backend, notification, otel-collector]   # sends traces and access logs to the collector
+    depends_on: [backend, notification, screening, otel-collector]   # sends traces and access logs to the collector
     restart: unless-stopped
 
   # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.

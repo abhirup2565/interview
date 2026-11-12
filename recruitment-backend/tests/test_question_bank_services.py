@@ -88,7 +88,7 @@ def test_rows_used_by_a_job_are_protected(world):
     # Answers now come from elsewhere; a stored one still protects its question.
     db.add(audited(JobQuestionAnswer(job_id=job.id, question_id=world.q1.id, answer="Yes")))
     db.commit()
-    world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.years.id, Decimal("1"), Decimal("4"))])
+    world.jobs.set_selection_criteria(job.id, [CriteriaInput(world.years.id, Decimal("1"), Decimal("4"), weightage=100)])
 
     with pytest.raises(ConflictException, match="used by 1 job"):
         QuestionGroupService(db).delete_group(world.group.id)

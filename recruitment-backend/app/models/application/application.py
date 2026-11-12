@@ -1,7 +1,8 @@
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Numeric, SmallInteger, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.audit_mixin import AuditMixin
@@ -50,6 +51,15 @@ class Application(AuditMixin, Base):
     # The Notification service's record of the mail it came from (one application per mail).
     inbound_email_id: Mapped[int] = mapped_column(unique=True)
     received_at: Mapped[datetime] = mapped_column(DateTime)
+
+    # The CV screening's outcome, from the Screening service (screening.completed). A summary, to
+    # sort and filter by here; the per-criterion detail stays in Screening's API. Empty until the
+    # first screening is done. A suggestion only: nothing changes the application's status.
+    screening_status: Mapped[str | None] = mapped_column(String(20), default=None)  # DONE, UNREADABLE, NO_CRITERIA, FAILED
+    screening_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), default=None, index=True)  # out of 100
+    screening_pass_mark: Mapped[int | None] = mapped_column(SmallInteger, default=None)
+    screening_suggestion: Mapped[str | None] = mapped_column(String(10), default=None)  # PASS / BELOW
+    screened_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # when Screening finished it
 
     candidate: Mapped[Candidate] = relationship(back_populates="applications")
     job: Mapped[Job] = relationship()

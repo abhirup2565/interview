@@ -88,8 +88,8 @@ function buildColumns(criteriaOptions: { label: string; value: number }[]) {
     }),
     helper.accessor('weightage', {
       header: 'Weightage',
-      cell: ({ row }) => (row.original.type === 'WEIGHTED' ? `${row.original.weightage}%` : dash),
-      meta: { align: 'right', editor: { type: 'number', min: 1, max: 100, step: 1, editable: applies(['WEIGHTED']), placeholder: 'Weighted only' } },
+      cell: ({ row }) => (row.original.weightage !== null ? `${row.original.weightage}%` : dash),
+      meta: { align: 'right', editor: { type: 'number', min: 1, max: 100, step: 1, placeholder: '1–100 (none for “No”)' } },
     }),
   ])
 }
@@ -109,7 +109,7 @@ export function CriteriaTab({ job }: { job: Job }) {
       .map((item) => ({ label: `${item.question} (${CRITERIA_TYPE_LABELS[item.type]})`, value: item.id }))
   }, [catalogue.data, rows])
   const columns = useMemo(() => buildColumns(options), [options])
-  const { total, hasWeighted } = weightTotal(rows)
+  const { total, hasWeights } = weightTotal(rows)
 
   const saveList = (items: ReturnType<typeof toItem>[]) =>
     withEditErrors(() => save.mutateAsync({ id: job.id, items }))
@@ -171,15 +171,15 @@ export function CriteriaTab({ job }: { job: Job }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-slate-500">
           {editable
-            ? 'Range and Yes / No criteria need an expected answer. Weighted criteria need a weightage; together they must make 100 before sending for approval.'
+            ? 'Every criterion needs an expected answer and a weightage; the weightages must make 100 before sending for approval. A Yes / No expecting “No” means not required and takes no weightage.'
             : 'Criteria can only be changed while the job is a draft.'}
         </p>
-        {hasWeighted && (
+        {hasWeights && (
           <p
             role="status"
             className={cn('rounded-full px-3 py-1 text-sm font-medium', total === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')}
           >
-            Weighted criteria: {total} / 100
+            Weightages: {total} / 100
           </p>
         )}
       </div>

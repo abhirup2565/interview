@@ -1,11 +1,19 @@
-"""Requires a valid access token on every request except PUBLIC_PATHS.
+"""Requires a valid token on every request except PUBLIC_PATHS.
 
-For each protected request it:
-1. reads `Authorization: Bearer <token>` and decodes it as an access token,
-2. checks the token's session is still active (not signed out / expired)
-   and its user is active,
-3. stores the token's `sub` (employee_id) and `sid` in context vars
-   (app/core/context.py) for the rest of the request.
+Two kinds of caller, kept strictly apart:
+
+- **People** (the frontend), on every route except /internal: an employee access token.
+  1. reads `Authorization: Bearer <token>` and decodes it as an access token,
+  2. checks the token's session is still active (not signed out / expired)
+     and its user is active,
+  3. stores the token's `sub` (employee_id) and `sid` in context vars
+     (app/core/context.py) for the rest of the request.
+- **Other services** (Screening), on /internal routes only: a service token signed with the
+  calling service's own key (app/core/service_tokens.py). The caller is recorded as
+  "service:<name>". Employee tokens are refused there, and service tokens everywhere else
+  (they aren't signed with this service's key, so decode_token refuses them).
+
+The gateway has no route to /internal, so only containers on the Docker network reach it at all.
 
 Errors are returned in the standard response shape. Exception handlers do
 not run for middleware, so the response is built here.
@@ -22,8 +30,11 @@ from app.core.context import request_context
 from app.core.database import SessionLocal
 from app.core.response import build_response
 from app.core.security import decode_token
+from app.core.service_tokens import SERVICE_ACTOR_PREFIX, verify_service_token
 
 logger = logging.getLogger(__name__)
+
+INTERNAL_PREFIX = "/internal/"  # service-to-service routes (app/routes/internal)
 
 # APIs that work without a bearer token. Add a path here to make it public.
 PUBLIC_PATHS: frozenset[str] = frozenset(
@@ -75,6 +86,15 @@ class AuthMiddleware:
         token = _bearer_token(scope)
         if token is None:
             await self._reject(scope, receive, send, "Not authenticated")
+            return
+
+        if scope["path"].startswith(INTERNAL_PREFIX):
+            service = await verify_service_token(token)
+            if service is None:
+                await self._reject(scope, receive, send, "Invalid or expired service token")
+                return
+            with request_context(SERVICE_ACTOR_PREFIX + service["sub"]):
+                await self.app(scope, receive, send)
             return
 
         claims = decode_token(token, "access")

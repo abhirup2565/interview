@@ -7,7 +7,9 @@ and the event envelope. Raise to have the message retried.
 from app.messaging.consumer import Handler
 from app.services.application.events import ApplicationEventType
 from app.services.application.intake import handle_resume_received
+from app.services.application.screening import handle_screening_completed
 
 HANDLERS: dict[str, Handler] = {
     ApplicationEventType.RESUME_RECEIVED: handle_resume_received,  # an application mail, from Notification
+    ApplicationEventType.SCREENING_COMPLETED: handle_screening_completed,  # a CV's screening outcome, from Screening
 }

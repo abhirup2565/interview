@@ -1,5 +1,7 @@
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
+import { Button } from '@/components/common/Button'
 import {
   createDataTableColumnHelper,
   DataTable,
@@ -8,7 +10,8 @@ import {
   type DataTableRowAction,
 } from '@/components/data-table'
 import { CRITERIA_TYPE_LABELS, resumeItems, validateCriteriaRow, weightTotal } from '@/features/jobs/criteria'
-import { useSetResumeCriteria } from '@/features/jobs/hooks'
+import { SavedNote, TextField } from '@/features/jobs/components/fields'
+import { useSetResumeCriteria, useUpdateJob } from '@/features/jobs/hooks'
 import { TrashIcon } from '@/features/role-access/components'
 import { friendlyError, withEditErrors } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
@@ -77,10 +80,73 @@ const columns = helper.columns([
   }),
   helper.accessor('weightage', {
     header: 'Weightage',
-    cell: ({ row }) => (shows(row.original, 'WEIGHTED') ? `${row.original.weightage}%` : dash),
-    meta: { align: 'right', editor: { type: 'number', min: 1, max: 100, step: 1, editable: applies('WEIGHTED'), placeholder: 'Weighted only' } },
+    cell: ({ row }) => (row.original.is_set && row.original.weightage !== null ? `${row.original.weightage}%` : dash),
+    meta: { align: 'right', editor: { type: 'number', min: 1, max: 100, step: 1, placeholder: '1–100 (none for “No”)' } },
   }),
 ])
+
+/** The resume score a CV needs to be suggested as Pass. Editable while the job is a draft. */
+function PassMark({ job }: { job: Job }) {
+  const update = useUpdateJob()
+  const saved = job.resume_pass_mark === null ? '' : String(job.resume_pass_mark)
+  const [value, setValue] = useState(saved)
+  const [error, setError] = useState<string>()
+  const [done, setDone] = useState(false)
+
+  if (!job.is_editable) {
+    return (
+      <p className="text-sm text-slate-700">
+        Pass mark: <span className="font-medium">{job.resume_pass_mark === null ? 'not set' : `${job.resume_pass_mark} / 100`}</span>
+      </p>
+    )
+  }
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const mark = Number(value)
+    if (value.trim() === '' || !Number.isInteger(mark) || mark < 1 || mark > 100) {
+      setError('Enter 1 to 100')
+      return
+    }
+    setError(undefined)
+    try {
+      await update.mutateAsync({ id: job.id, changes: { resume_pass_mark: mark } })
+      setDone(true)
+    } catch (err) {
+      setError(friendlyError(err, 'change jobs'))
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-wrap items-start gap-2">
+      <div className="w-56">
+        <TextField
+          label="Pass mark (out of 100)"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100}
+          step={1}
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value)
+            setDone(false)
+          }}
+          error={error}
+          hint="A CV scoring this or more is suggested as Pass. Needed before sending for approval."
+        />
+      </div>
+      <Button type="submit" variant="secondary" className="mt-7" isLoading={update.isPending} disabled={value === saved}>
+        Save
+      </Button>
+      {done && (
+        <div className="mt-9">
+          <SavedNote>Saved.</SavedNote>
+        </div>
+      )}
+    </form>
+  )
+}
 
 /** What the job expects for each criterion of its resume criteria group. Every change saves the full list. */
 export function ResumeCriteriaTab({ job }: { job: Job }) {
@@ -102,7 +168,7 @@ export function ResumeCriteriaTab({ job }: { job: Job }) {
   }
 
   const missing = rows.filter((row) => !row.is_set).length
-  const { total, hasWeighted } = weightTotal(rows.filter((row) => row.is_set))
+  const { total, hasWeights } = weightTotal(rows.filter((row) => row.is_set))
 
   const editing: DataTableEditingConfig<JobResumeCriteria> | undefined = editable
     ? {
@@ -145,15 +211,16 @@ export function ResumeCriteriaTab({ job }: { job: Job }) {
               : 'All set.'
             : 'They can only be changed while the job is a draft.'}
         </p>
-        {hasWeighted && (
+        {hasWeights && (
           <p
             role="status"
             className={cn('rounded-full px-3 py-1 text-sm font-medium', total === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')}
           >
-            Weighted resume criteria: {total} / 100
+            Resume weightages: {total} / 100
           </p>
         )}
       </div>
+      <PassMark key={job.id} job={job} />
       <DataTable
         caption="Resume criteria"
         columns={columns}

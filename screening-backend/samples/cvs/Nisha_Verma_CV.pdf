@@ -1,0 +1,55 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 712 >>
+stream
+BT
+/F1 11 Tf
+72 760 Td
+(Nisha Verma) Tj
+0 -16 Td
+(nisha.verma@example.com | +91 99000 44444 | Bengaluru) Tj
+0 -16 Td
+(Summary: Backend engineer with 3 years of experience in Python web services.) Tj
+0 -16 Td
+(Experience) Tj
+0 -16 Td
+(Backend Engineer, Example Health \(2022 - 2025\)) Tj
+0 -16 Td
+(Built FastAPI microservices for appointment booking, running in production.) Tj
+0 -16 Td
+(Owned the notifications service from design to release, and its on-call.) Tj
+0 -16 Td
+(Designed the MySQL schema for patient records and its reporting views.) Tj
+0 -16 Td
+(Education: B.E. in Computer Science, Example College of Engineering, 2022) Tj
+0 -16 Td
+(Skills: Python, FastAPI, MySQL, Kafka, Kubernetes) Tj
+0 -16 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001004 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1074
+%%EOF

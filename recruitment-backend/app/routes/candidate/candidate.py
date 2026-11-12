@@ -4,7 +4,7 @@ Notification reads the mail, the worker here creates them (app/services/applicat
 Access: READ on CANDIDATE (candidates) and on APPLICATION (applications and their resumes).
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import Depends, Path, Query
@@ -54,11 +54,13 @@ def list_applications(
     job_code: str | None = Query(None, max_length=20),
     status: ApplicationStatusCode | None = Query(None),
     search: str | None = Query(None, max_length=100, description="Candidate name or email contains"),
+    suggestion: Literal["PASS", "BELOW"] | None = Query(None, description="The CV screening's suggestion"),
+    order: Literal["newest", "score"] = Query("newest", description="newest first, or highest screening score first"),
     skip: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
     service: ApplicationService = Depends(get_application_service),
 ):
-    items, total = service.list(job_code, status, search, skip, limit)
+    items, total = service.list(job_code, status, search, skip, limit, suggestion=suggestion, order=order)
     return APIResult(data=[ApplicationOut.build(a) for a in items], total_records=total)
 
 

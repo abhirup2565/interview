@@ -76,6 +76,16 @@ MESSAGES_CONSUMED = Counter(
     "Messages taken from this service's queue: processed, duplicate (already handled), ignored (no handler) or failed.",
     ["event_type", "outcome"],
 )
+SERVICE_KEY_FETCHES = Counter(
+    "service_token_key_fetches_total",
+    "Fetches of another service's public token keys (its JWKS), e.g. Screening's: ok or failed.",
+    ["issuer", "outcome"],
+)
+SERVICE_TOKENS = Counter(
+    "service_tokens_total",
+    "Service tokens checked on /internal routes: accepted or refused (bad, expired, unknown issuer...).",
+    ["outcome"],
+)
 OUTBOX_DELIVERIES = Counter(
     "outbox_deliveries_total",
     "Outbox events handed to observers: delivered, retry (failed, will try again) or failed (gave up).",
@@ -107,6 +117,8 @@ for _outcome in ("delivered", "retry", "failed"):
     OUTBOX_DELIVERIES.labels(_outcome)
 for _outcome in ("accepted", "duplicate", "rejected"):
     APPLICATIONS_RECEIVED.labels(_outcome)
+for _outcome in ("accepted", "refused"):
+    SERVICE_TOKENS.labels(_outcome)
 
 
 def route_template(scope: Scope) -> str:

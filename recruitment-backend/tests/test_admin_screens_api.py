@@ -80,7 +80,7 @@ def test_role_members_list_assign_and_remove(client, db, admin_headers):
 
 def test_list_all_permissions(client, admin_headers):
     all_permissions = client.get(f"{API}/permissions", headers=admin_headers).json()
-    assert all_permissions["total_records"] == 100  # seeded ADMIN (85) and HR_RECRUITER (15) permissions
+    assert all_permissions["total_records"] == 105  # seeded ADMIN (89) and HR_RECRUITER (16) permissions
 
     role_id = client.post(f"{API}/roles", json={"role": "VIEWER"}, headers=admin_headers).json()["data"]["id"]
     action_id = client.get(f"{API}/actions", headers=admin_headers).json()["data"][0]["id"]

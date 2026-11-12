@@ -70,6 +70,7 @@ npm run dev
 | API gateway (what the app calls) | http://localhost:8090 | – |
 | Gateway dashboard (Traefik) and its raw metrics | http://localhost:8081/dashboard/, http://localhost:8081/metrics | – |
 | Prometheus | http://localhost:9090 | – |
+| CV screening (what to watch) | [docs/cv-screening.md → Watching it](../docs/cv-screening.md#watching-it) | – |
 | Raw metrics | http://localhost:8000/metrics: only with `docker-compose.debug.yml` | – |
 | Loki (API only; browse logs in Grafana) | http://localhost:3100/ready | – |
 | Tempo (API only; browse traces in Grafana) | http://localhost:3200/ready | – |
