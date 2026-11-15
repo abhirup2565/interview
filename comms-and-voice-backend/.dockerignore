@@ -1,0 +1,10 @@
+# Files Docker never sends into the build.
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+keys/
+tests/
+Dockerfile
+.dockerignore

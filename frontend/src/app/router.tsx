@@ -7,6 +7,7 @@ import { SignInPage } from '@/features/auth/pages/SignInPage'
 import { ApprovalSetupPage } from '@/features/authorisation/pages/ApprovalSetupPage'
 import { ApprovalsPage } from '@/features/authorisation/pages/ApprovalsPage'
 import { RequestDetailPage } from '@/features/authorisation/pages/RequestDetailPage'
+import { ApplicationCallPage } from '@/features/calls/pages/ApplicationCallPage'
 import { CandidateDetailPage } from '@/features/candidates/pages/CandidateDetailPage'
 import { CandidatesPage } from '@/features/candidates/pages/CandidatesPage'
 import { InboundEmailsPage } from '@/features/candidates/pages/InboundEmailsPage'
@@ -42,10 +43,18 @@ export const router = createBrowserRouter([
       { path: '/candidates', element: <CandidatesPage /> },
       { path: '/candidates/:candidateId', element: <CandidateDetailPage /> },
       { path: '/applications/:applicationId/screening', element: <ApplicationScreeningPage /> },
+      { path: '/applications/:applicationId/call', element: <ApplicationCallPage /> },
       { path: '/incoming-mails', element: <InboundEmailsPage /> },
       { path: '/question-bank', element: <QuestionBankPage /> },
       { path: '/resume-criteria', element: <ResumeCriteriaPage /> },
     ],
+  },
+  {
+    // Public: a candidate's screening call, from the emailed link (the token is the key).
+    path: '/call/:token',
+    lazy: async () => ({
+      Component: (await import('@/features/calls/pages/CandidateCallPage')).CandidateCallPage,
+    }),
   },
   // Development-only component demo. Not included in production builds.
   ...(import.meta.env.DEV

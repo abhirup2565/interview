@@ -1,7 +1,6 @@
-"""The Notification service's API.
-
-Today: health, metrics and the event plumbing (outbox → RabbitMQ). Step 3 adds reading
-application mails; later, sending emails to candidates.
+"""The Notification service's API: health, metrics, the event plumbing (outbox → RabbitMQ), and
+two background loops that use the Gmail account: reading application mails (IMAP) and sending
+invitations to screening calls (SMTP). Only this process holds the account's app password.
 """
 
 import asyncio
@@ -25,6 +24,8 @@ from app.core.database import SessionLocal
 from app.documents import LocalDocumentStorage
 from app.intake.mailbox import ImapMailbox
 from app.intake.poller import run_intake_loop
+from app.outbound.mailer import SmtpMailer
+from app.outbound.sender import OutboundSender, run_outbound_loop
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.messaging import RabbitMqPublisher
 from app.routes import api_router
@@ -63,6 +64,13 @@ async def lifespan(app: FastAPI):
         logger.info("Reading application mails for %s every %ss", settings.MAIL_USERNAME, settings.MAIL_POLL_SECONDS)
     else:
         logger.info("Mail intake is off (set MAIL_INTAKE_ENABLED, MAIL_USERNAME and MAIL_APP_PASSWORD)")
+    # Send queued emails (invitations to a screening call), from the same account.
+    if settings.MAIL_SEND_ENABLED and settings.MAIL_USERNAME and settings.MAIL_APP_PASSWORD:
+        sender = OutboundSender(SessionLocal, SmtpMailer.from_settings(settings), settings.OUTBOUND_RETRY_SECONDS)
+        tasks.append(asyncio.create_task(run_outbound_loop(sender, settings.OUTBOUND_POLL_SECONDS)))
+        logger.info("Sending emails as %s via %s", settings.MAIL_USERNAME, settings.MAIL_SMTP_HOST)
+    else:
+        logger.info("Sending emails is off (set MAIL_SEND_ENABLED, MAIL_USERNAME and MAIL_APP_PASSWORD)")
 
     yield
 

@@ -33,9 +33,11 @@ x-recruitment-env: &recruitment-env
   MESSAGING_ENABLED: "true"                          # publish outbox events to RabbitMQ
   RABBITMQ_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
   FORWARDED_ALLOW_IPS: *gateway-ip                   # uvicorn: trust X-Forwarded-* only from the gateway
-  # Services that may call the /internal routes, with where their public keys are. The
-  # Screening service (step 3) signs its own service tokens; Recruitment checks them here.
-  SERVICE_TOKEN_ISSUERS: '{"screening": "http://screening:8000/.well-known/jwks.json"}'
+  # Services that may call the /internal routes, with where their public keys are. Each signs
+  # its own service tokens; Recruitment checks them here (and each route names who may call it).
+  SERVICE_TOKEN_ISSUERS: >-
+    {"screening": "http://screening:8000/.well-known/jwks.json",
+     "comms_and_voice": "http://comms-and-voice:8000/.well-known/jwks.json"}
 
 # Settings of the Notification service, shared by its API and its worker.
 x-notification-env: &notification-env
@@ -57,6 +59,24 @@ x-screening-env: &screening-env
   AUTH_JWKS_URL: http://backend:8000/.well-known/jwks.json
   # Recruitment's /internal routes, called with our own service tokens (keys/ below).
   RECRUITMENT_INTERNAL_URL: http://backend:8000
+  # comms_and_voice's /internal routes (call transcripts): the same tokens, aud comms_and_voice.
+  COMMS_INTERNAL_URL: http://comms-and-voice:8000
+  LOG_FORMAT: json
+  OTEL_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  ENVIRONMENT: docker
+  MESSAGING_ENABLED: "true"
+  RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2F
+  FORWARDED_ALLOW_IPS: *gateway-ip
+
+# Settings of the comms_and_voice service (screening calls), shared by its API and its worker.
+x-comms-env: &comms-env
+  DATABASE_URL: ${COMMS_DATABASE_URL:?set COMMS_DATABASE_URL in .env}
+  AUTH_JWKS_URL: http://backend:8000/.well-known/jwks.json      # HR's tokens (Recruitment's keys)
+  RECRUITMENT_INTERNAL_URL: http://backend:8000                 # call-input, with our service tokens
+  # Who may call our /internal routes: Screening (to read transcripts), with its public keys.
+  SERVICE_TOKEN_ISSUERS: '{"screening": "http://screening:8000/.well-known/jwks.json"}'
+  PUBLIC_APP_URL: http://localhost:5173                          # the links in the invitations
   LOG_FORMAT: json
   OTEL_ENABLED: "true"
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
@@ -129,6 +149,9 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
       MAIL_POLL_SECONDS: ${MAIL_POLL_SECONDS:-60}
+      # Sending invitations to screening calls (SMTP), from the same account. Also only here:
+      # the worker just queues them, this container (which has the password) sends them.
+      MAIL_SEND_ENABLED: ${MAIL_SEND_ENABLED:-true}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # No ports, like backend (docker-compose.debug.yml opens 127.0.0.1:8001).
@@ -183,6 +206,51 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    restart: unless-stopped
+
+  # comms_and_voice: screening calls with candidates (browser call ⇄ Pipecat ⇄ Gemini Live).
+  # Step 1 is a spike: one test WebSocket at /api/comms/v1/spike/ws. No database yet.
+  # The calls run here (each one a WebSocket held by this process), with the invitations API.
+  comms-and-voice:
+    build: ./comms-and-voice-backend
+    image: hr-recruitment/comms-and-voice:dev
+    environment:
+      <<: *comms-env
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}                # the call's voice (Gemini Live); free tier: made-up candidates only
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-models/gemini-3.8-live}
+      ALLOWED_ORIGINS: http://localhost:5173,http://localhost:5174   # pages allowed to open a call
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./comms-and-voice-backend/keys:/app/keys:ro     # our private key, for service tokens to Recruitment
+    networks: [observability]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+  # Consumes comms_and_voice.events (Notification: invitation emailed / failed) and expires invitations.
+  comms-and-voice-worker:
+    image: hr-recruitment/comms-and-voice:dev
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *comms-env
+      SERVICE_NAME: comms-and-voice-worker
+      OUTBOX_DISPATCH_ENABLED: "false"                   # the API dispatches the outbox
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./comms-and-voice-backend/keys:/app/keys:ro
+    healthcheck:
+      disable: true
+    networks: [observability]
+    depends_on:
+      comms-and-voice:
+        condition: service_healthy                       # the API creates the tables first
+      rabbitmq:
+        condition: service_healthy
     restart: unless-stopped
 
   # Consumes screening.events (step 4: application.received → read and score the CV).
@@ -309,7 +377,7 @@ services:
     networks:
       observability:
         ipv4_address: *gateway-ip   # fixed, so the services can trust it (x-gateway-ip above)
-    depends_on: [backend, notification, screening, otel-collector]   # sends traces and access logs to the collector
+    depends_on: [backend, notification, screening, comms-and-voice, otel-collector]   # sends traces and access logs to the collector
     restart: unless-stopped
 
   # Step 4: dashboards. Reads Prometheus (and later Loki and Tempo); stores no data itself.

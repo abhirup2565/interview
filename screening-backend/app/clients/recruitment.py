@@ -35,14 +35,15 @@ logger = logging.getLogger(__name__)
 SERVICE_TOKEN_TYPE = "service"
 
 
-def service_token(now: datetime | None = None) -> str:
-    """A short-lived token saying "this is the Screening service", for Recruitment only."""
+def service_token(now: datetime | None = None, audience: str | None = None) -> str:
+    """A short-lived token saying "this is the Screening service", for one service only (`aud`:
+    Recruitment unless another audience is given, e.g. comms_and_voice)."""
     now = now or datetime.now(timezone.utc)
     key = signing_key()
     claims = {
         "iss": settings.SERVICE_TOKEN_ISSUER,
         "sub": settings.SERVICE_TOKEN_ISSUER,
-        "aud": settings.RECRUITMENT_AUDIENCE,
+        "aud": audience or settings.RECRUITMENT_AUDIENCE,
         "type": SERVICE_TOKEN_TYPE,
         "jti": uuid.uuid4().hex,
         "iat": now,
@@ -65,6 +66,9 @@ class RecruitmentError(Exception):
 
 
 class RecruitmentClient:
+    peer = "recruitment"   # for spans and error messages
+    audience = None        # the "aud" of our tokens: None = Recruitment's
+
     def __init__(self, base_url: str, timeout: float, opener: Callable[..., Any] = urllib.request.urlopen):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -79,14 +83,19 @@ class RecruitmentClient:
         mark), the candidate's name and contacts (to redact), and the CV's storage key."""
         return self._get(f"/internal/v1/applications/{application_id}/screening-input")["data"]
 
+    def call_input(self, application_id: int) -> dict[str, Any]:
+        """The job's selection criteria (expected answers, weightages) and its questions: what a
+        screening call's transcript is analysed against."""
+        return self._get(f"/internal/v1/applications/{application_id}/call-input")["data"]
+
     def _get(self, path: str) -> dict[str, Any]:
         url = self.base_url + path
         with telemetry.tracer.start_as_current_span(
-            "GET recruitment " + path.rsplit("/", 1)[-1],
+            f"GET {self.peer} " + path.rsplit("/", 1)[-1],
             kind=SpanKind.CLIENT,
-            attributes={"http.request.method": "GET", "url.full": url, "peer.service": "recruitment"},
+            attributes={"http.request.method": "GET", "url.full": url, "peer.service": self.peer},
         ) as span:
-            headers = {"Authorization": f"Bearer {service_token()}", "Accept": "application/json"}
+            headers = {"Authorization": f"Bearer {service_token(audience=self.audience)}", "Accept": "application/json"}
             propagate.inject(headers)  # traceparent of this span
             request = urllib.request.Request(url, headers=headers, method="GET")
             try:
@@ -96,9 +105,9 @@ class RecruitmentClient:
             except urllib.error.HTTPError as exc:
                 span.set_attribute("http.response.status_code", exc.code)
                 message = _message(exc)
-                raise RecruitmentError(f"Recruitment answered {exc.code} for {path}: {message}", exc.code) from exc
+                raise RecruitmentError(f"{self.peer.capitalize()} answered {exc.code} for {path}: {message}", exc.code) from exc
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                raise RecruitmentError(f"Recruitment could not be reached ({url}): {exc}") from exc
+                raise RecruitmentError(f"{self.peer.capitalize()} could not be reached ({url}): {exc}") from exc
 
 
 def _message(error: urllib.error.HTTPError) -> str:

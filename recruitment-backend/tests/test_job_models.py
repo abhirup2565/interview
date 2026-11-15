@@ -115,6 +115,7 @@ def test_seeds_match_the_codes_in_python(db):
         ("READ", "RESUME_CRITERIA_GROUP"),
         ("CREATE", "AUTHORISATION_REQUEST"), ("READ", "AUTHORISATION_REQUEST"),
         ("READ", "CANDIDATE"), ("READ", "APPLICATION"), ("READ", "INBOUND_EMAIL"), ("READ", "SCREENING"),
+        ("CREATE", "COMMS"), ("READ", "COMMS"),
     }
 
 

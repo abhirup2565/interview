@@ -170,3 +170,18 @@ cd notification-backend
 venv\Scripts\activate
 pytest
 ```
+
+## The comms_and_voice service (`comms-and-voice-backend/`)
+
+The fourth service: screening calls with candidates, and their transcripts (see
+[voice-calls.md](voice-calls.md)). Screening also analyses the calls.
+
+| Event | From → to | Queue |
+|---|---|---|
+| `invitation.created` | comms_and_voice → Notification | `notification.events` |
+| `invitation.emailed`, `invitation.email_failed` | Notification → comms_and_voice | `comms_and_voice.events` |
+| `call.completed` | comms_and_voice → Screening | `screening.events` |
+| `call_analysis.completed` | Screening → Recruitment | `recruitment.events` |
+
+Database `comms_db` (user `comms_app`), worker `comms-and-voice-worker` (Notification's replies,
+and expiring invitations every minute), logs and traces as `comms-and-voice` / `comms-and-voice-worker`.

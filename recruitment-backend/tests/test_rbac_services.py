@@ -217,10 +217,10 @@ def test_seed_sql_files_are_idempotent(rbac):
     run_seed_files("role_access", "user")
 
     assert len(rbac.actions.list_all()) == 5
-    assert len(rbac.resources.list_all()) == 22
+    assert len(rbac.resources.list_all()) == 23
     admin = rbac.get_role_by_name("ADMIN")
     assert admin.created_by == "SYSTEM" and admin.created_at is not None
-    assert len(rbac.list_permissions(admin.id)) == 89
+    assert len(rbac.list_permissions(admin.id)) == 93
     assert [m.role_id for m in rbac.get_user_roles("EMP001")] == [admin.id]
 
 

@@ -203,9 +203,11 @@ def test_audit_uses_employee_id_from_token(client, admin_headers):
 def test_access_tokens_carry_permissions_on_other_services_resources(client, db, admin_headers):
     access = admin_headers["Authorization"].removeprefix("Bearer ")
     claims = jwt.decode(access, signing_key().public_key, algorithms=["RS256"])
-    # ADMIN has CRUD on INBOUND_EMAIL (Notification's) and SCREENING (Screening's); this service's
-    # own resources (JOB, USER, ...) are not listed: it checks those in its database.
+    # ADMIN has CRUD on COMMS (comms_and_voice's), INBOUND_EMAIL (Notification's) and SCREENING
+    # (Screening's); this service's own resources (JOB, USER, ...) are not listed: it checks those
+    # in its database.
     assert claims["perms"] == [
+        "COMMS:CREATE", "COMMS:DELETE", "COMMS:READ", "COMMS:UPDATE",
         "INBOUND_EMAIL:CREATE", "INBOUND_EMAIL:DELETE", "INBOUND_EMAIL:READ", "INBOUND_EMAIL:UPDATE",
         "SCREENING:CREATE", "SCREENING:DELETE", "SCREENING:READ", "SCREENING:UPDATE",
     ]

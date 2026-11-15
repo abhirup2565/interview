@@ -37,6 +37,22 @@ class ApplicationScreening(BaseModel):
                    screened_at=application.screened_at)
 
 
+class ApplicationCall(BaseModel):
+    """The screening call's analysis (from the Screening service). A suggestion: a person decides."""
+
+    status: str              # DONE, NO_TRANSCRIPT, NO_CRITERIA, FAILED
+    score: Decimal | None    # out of 100 over all selection criteria, when DONE
+    complete: bool | None    # False: the candidate stopped early (part of the answers only)
+    analysed_at: datetime
+
+    @classmethod
+    def of(cls, application: Application) -> "ApplicationCall | None":
+        if application.call_status is None:
+            return None  # no call analysed yet
+        return cls(status=application.call_status, score=application.call_score,
+                   complete=application.call_complete, analysed_at=application.call_analysed_at)
+
+
 class ApplicationOut(AuditOut):
     id: int
     candidate: CandidateRef
@@ -50,12 +66,14 @@ class ApplicationOut(AuditOut):
     inbound_email_id: int
     received_at: datetime
     screening: ApplicationScreening | None  # None until the CV has been screened
+    call: ApplicationCall | None            # None until a screening call has been analysed
 
     @classmethod
     def build(cls, application: Application) -> "ApplicationOut":
         c = application.candidate
         return cls(
             screening=ApplicationScreening.of(application),
+            call=ApplicationCall.of(application),
             id=application.id,
             candidate=CandidateRef(id=c.id, first_name=c.first_name, last_name=c.last_name, email=c.email, phone=c.phone),
             job_id=application.job_id,

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     RECRUITMENT_AUDIENCE: str = "hr-recruitment"      # "aud": Recruitment accepts only tokens meant for it
     RECRUITMENT_INTERNAL_URL: str = "http://localhost:8000"  # http://backend:8000 in Docker
     RECRUITMENT_TIMEOUT_SECONDS: float = Field(default=5, gt=0)
+    # comms_and_voice's /internal routes (a call's transcript), with the same kind of token.
+    COMMS_AUDIENCE: str = "comms_and_voice"          # "aud" comms_and_voice accepts
+    COMMS_INTERNAL_URL: str = "http://localhost:8003"  # http://comms-and-voice:8000 in Docker
+    COMMS_TIMEOUT_SECONDS: float = Field(default=5, gt=0)
 
     # Event outbox, delivered to observers (and RabbitMQ) by a background loop.
     OUTBOX_DISPATCH_ENABLED: bool = True
@@ -56,6 +60,9 @@ class Settings(BaseSettings):
     SCREENER_POLL_SECONDS: float = Field(default=5, gt=0)
     SCREENING_RETRY_SECONDS: tuple[int, ...] = (30, 120, 600, 1800)  # waits after failures; then FAILED
     CV_MAX_CHARS: int = Field(default=30_000, gt=1000)  # longer CVs are cut (keeps the prompt small)
+    # Analysing screening calls' transcripts (the worker's call analyser), with the same model.
+    CALL_ANALYSER_POLL_SECONDS: float = Field(default=5, gt=0)
+    TRANSCRIPT_MAX_CHARS: int = Field(default=40_000, gt=1000)
 
     # Documents: the CVs, in the folder shared with the other services (read only here).
     DOCUMENT_ROOT: Path = BASE_DIR / "storage"

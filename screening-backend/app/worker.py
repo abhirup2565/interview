@@ -1,7 +1,9 @@
 """The Screening worker. Two things, side by side:
 
-    main thread      consumes screening.events from RabbitMQ (application.received → a PENDING screening)
+    main thread      consumes screening.events from RabbitMQ (application.received → a PENDING
+                     screening; call.completed → a PENDING call analysis)
     screener thread  screens the PENDING ones: Recruitment's input, the CV, Gemini, the score
+    analyser thread  analyses the PENDING calls: the transcript, Recruitment's input, Gemini, the score
 
     python -m app.worker
 
@@ -24,6 +26,9 @@ from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine, ensure_database_exists
 from app.core.logging_config import setup_logging
 from app.core.telemetry import instrument_engine, setup_telemetry, shutdown_telemetry
+from app.call_analysis.analyser import CallAnalyser
+from app.call_analysis.reader import GeminiTranscriptReader
+from app.clients.comms import CommsClient
 from app.clients.recruitment import RecruitmentClient
 from app.documents import LocalDocumentStorage
 from app.messaging import Consumer
@@ -46,6 +51,20 @@ def start_screener(stop: threading.Event) -> threading.Thread | None:
     )
     thread = threading.Thread(target=screener.run_forever, args=(stop, settings.SCREENER_POLL_SECONDS),
                               name="screener", daemon=True)
+    thread.start()
+    return thread
+
+
+def start_call_analyser(stop: threading.Event) -> threading.Thread | None:
+    try:
+        reader = GeminiTranscriptReader.from_settings(settings)
+    except CvReaderError as exc:
+        logger.warning("Call analyser not started: %s. Call analyses wait as PENDING.", exc)
+        return None
+    analyser = CallAnalyser(SessionLocal, RecruitmentClient.from_settings(), CommsClient.from_settings(), reader,
+                            retry_seconds=settings.SCREENING_RETRY_SECONDS, max_chars=settings.TRANSCRIPT_MAX_CHARS)
+    thread = threading.Thread(target=analyser.run_forever, args=(stop, settings.CALL_ANALYSER_POLL_SECONDS),
+                              name="call-analyser", daemon=True)
     thread.start()
     return thread
 
@@ -75,13 +94,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     logger.info("Worker started (metrics on :%s)", settings.WORKER_METRICS_PORT)
     stopping = threading.Event()
-    screener = start_screener(stopping)
+    threads = [t for t in (start_screener(stopping), start_call_analyser(stopping)) if t is not None]
     try:
         consumer.run_forever()
     finally:
-        stopping.set()  # the screener finishes the CV it's on, then stops
-        if screener is not None:
-            screener.join(timeout=30)
+        stopping.set()  # each finishes the CV or call it's on, then stops
+        for thread in threads:
+            thread.join(timeout=30)
         shutdown_telemetry()
 
 

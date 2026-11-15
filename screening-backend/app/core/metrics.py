@@ -105,6 +105,25 @@ CV_READER_ERRORS = Counter(
     ["kind"],
 )
 
+# ---------- Call analyses ----------
+
+CALL_ANALYSES = Counter(
+    "call_analysis_runs_total",  # not "call_analyses_total": that would also claim the gauge "call_analyses"
+    "Call analyses finished or put off: done, no_transcript (the candidate said nothing), "
+    "no_criteria, failed (gave up), retry (will try again).",
+    ["outcome"],
+)
+TRANSCRIPT_READER_SECONDS = Histogram(
+    "transcript_reader_seconds",
+    "Time the AI model took to read one call transcript.",
+    buckets=(0.5, 1, 2, 5, 10, 20, 30, 60, 120),
+)
+TRANSCRIPT_READER_ERRORS = Counter(
+    "transcript_reader_errors_total",
+    "Failed calls to the AI model for a transcript: rate_limited, unavailable, bad_answer, refused.",
+    ["kind"],
+)
+
 for _outcome in ("ok", "failed"):
     JWKS_FETCHES.labels(_outcome)
 for _outcome in ("delivered", "retry", "failed"):
@@ -115,6 +134,9 @@ for _suggestion in ("pass", "below", "none"):
     SCREENING_SUGGESTIONS.labels(_suggestion)
 for _kind in ("rate_limited", "unavailable", "bad_answer", "refused"):
     CV_READER_ERRORS.labels(_kind)
+    TRANSCRIPT_READER_ERRORS.labels(_kind)
+for _outcome in ("done", "no_transcript", "no_criteria", "failed", "retry"):
+    CALL_ANALYSES.labels(_outcome)
 
 
 def route_template(scope: Scope) -> str:
@@ -183,6 +205,25 @@ class ScreeningCollector(Collector):
         yield gauge
 
 
+class CallAnalysisCollector(Collector):
+    """call_analyses{status=...}, read fresh at each scrape."""
+
+    def collect(self):
+        from app.core.database import SessionLocal
+        from app.models.call_analysis import CallAnalysis, CallAnalysisStatus
+
+        gauge = GaugeMetricFamily("call_analyses", "Call analyses by status.", labels=["status"])
+        try:
+            with SessionLocal() as db:
+                counts = dict(db.execute(select(CallAnalysis.status, func.count()).group_by(CallAnalysis.status)).all())
+        except Exception:
+            logger.warning("Could not count call analyses for metrics", exc_info=True)
+            return
+        for status in CallAnalysisStatus:
+            gauge.add_metric([status.value], counts.get(status, 0))
+        yield gauge
+
+
 _collectors: list[Collector] = []
 
 
@@ -190,7 +231,7 @@ def register_collectors() -> None:
     """Add the collectors that read the database. Called once at start-up (not at import,
     so tests and scripts that import this module don't query anything)."""
     if not _collectors:
-        _collectors.extend([OutboxCollector(), ScreeningCollector()])
+        _collectors.extend([OutboxCollector(), ScreeningCollector(), CallAnalysisCollector()])
         for collector in _collectors:
             REGISTRY.register(collector)
 

@@ -152,48 +152,54 @@ class GeminiCvReader:
         return cls(settings.GEMINI_API_KEY, settings.GEMINI_MODEL, settings.GEMINI_TIMEOUT_SECONDS)
 
     def read(self, cv_text: str, criteria: list[Criterion], job_title: str = "") -> dict[int, Reading]:
+        raw = self.generate(SYSTEM_INSTRUCTION, build_prompt(cv_text, criteria, job_title), CvReadingAnswer,
+                            {"screening.criteria": len(criteria)}, CV_READER_SECONDS, CV_READER_ERRORS)
+        try:
+            return parse_answer(raw, criteria)
+        except CvReaderError as exc:
+            CV_READER_ERRORS.labels(exc.kind).inc()
+            raise
+
+    def generate(self, system_instruction: str, contents: str, schema: type[BaseModel], attributes: dict,
+                 seconds_metric, errors_metric) -> str:
+        """One call at temperature 0, whose answer must match `schema`'s JSON schema; returns the
+        raw JSON text. Shared by the CV reader and the call transcript reader."""
         from google.genai import errors, types
 
         config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
+            system_instruction=system_instruction,
             temperature=0,
             response_mime_type="application/json",
-            response_json_schema=CvReadingAnswer.model_json_schema(),
+            response_json_schema=schema.model_json_schema(),
         )
-        # The span records the model and the token counts, never the prompt or the CV.
+        # The span records the model and the token counts, never the prompt (a CV, a transcript).
         with telemetry.tracer.start_as_current_span(
             "gemini generate_content", kind=SpanKind.CLIENT,
-            attributes={"gen_ai.system": "gemini", "gen_ai.request.model": self.model, "screening.criteria": len(criteria)},
+            attributes={"gen_ai.system": "gemini", "gen_ai.request.model": self.model, **attributes},
         ) as span:
             started = time.perf_counter()
             try:
-                response = self._client.models.generate_content(
-                    model=self.model, contents=build_prompt(cv_text, criteria, job_title), config=config
-                )
+                response = self._client.models.generate_content(model=self.model, contents=contents, config=config)
             except errors.APIError as exc:
-                raise self._error(exc) from exc
+                raise self._error(exc, errors_metric) from exc
             except Exception as exc:  # network trouble, timeouts
-                CV_READER_ERRORS.labels("unavailable").inc()
+                errors_metric.labels("unavailable").inc()
                 raise CvReaderError(f"Gemini could not be reached: {type(exc).__name__}", retryable=True,
                                     kind="unavailable") from exc
             finally:
-                CV_READER_SECONDS.observe(time.perf_counter() - started)
+                seconds_metric.observe(time.perf_counter() - started)
             usage = getattr(response, "usage_metadata", None)
             if usage is not None:
                 span.set_attribute("gen_ai.usage.input_tokens", usage.prompt_token_count or 0)
                 span.set_attribute("gen_ai.usage.output_tokens", usage.candidates_token_count or 0)
             if not response.text:
-                CV_READER_ERRORS.labels("bad_answer").inc()
+                errors_metric.labels("bad_answer").inc()
                 raise CvReaderError("Gemini returned no answer (it may have been blocked)", retryable=True,
                                     kind="bad_answer")
-            try:
-                return parse_answer(response.text, criteria)
-            except CvReaderError as exc:
-                CV_READER_ERRORS.labels(exc.kind).inc()
-                raise
+            return response.text
 
     @staticmethod
-    def _error(exc) -> CvReaderError:
+    def _error(exc, errors_metric=CV_READER_ERRORS) -> CvReaderError:
         code = getattr(exc, "code", None) or 0
         if code == 429:
             kind, retryable = "rate_limited", True    # free-tier limits: per minute or per day
@@ -201,6 +207,6 @@ class GeminiCvReader:
             kind, retryable = "unavailable", True
         else:
             kind, retryable = "refused", False        # e.g. 400 bad request, 403 bad key
-        CV_READER_ERRORS.labels(kind).inc()
+        errors_metric.labels(kind).inc()
         return CvReaderError(f"Gemini answered {code}: {getattr(exc, 'message', None) or exc}"[:500],
                              retryable=retryable, kind=kind)

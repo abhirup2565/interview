@@ -56,7 +56,10 @@ export function ApplicationScreeningPage() {
           </h1>
           <p className="text-sm text-slate-500">
             {app.job_title} <span className="font-mono">{app.job_code}</span> v{app.job_version} · received{' '}
-            {formatUtc(app.received_at)}
+            {formatUtc(app.received_at)} ·{' '}
+            <Link to={`/applications/${app.id}/call`} className="text-brand-700 hover:underline">
+              Screening call
+            </Link>
           </p>
         </div>
         <CvButton applicationId={app.id} filename={app.cv_filename} />

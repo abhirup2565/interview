@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     MAIL_POLL_SECONDS: float = Field(default=60, ge=10)
     CV_MAX_BYTES: int = Field(default=5 * 1024 * 1024, gt=0)
 
+    # Sending email (SMTP): invitations to a screening call. The same Gmail account and app password
+    # as reading. Off unless MAIL_SEND_ENABLED and the account is set; queued emails wait meanwhile.
+    MAIL_SEND_ENABLED: bool = False
+    MAIL_SMTP_HOST: str = "smtp.gmail.com"
+    MAIL_SMTP_PORT: int = 465                      # SMTP over SSL
+    MAIL_FROM_NAME: str = "HR Recruitment"
+    OUTBOUND_POLL_SECONDS: float = Field(default=10, gt=0)
+    OUTBOUND_RETRY_SECONDS: tuple[int, ...] = (30, 120, 600, 1800)  # waits after temporary errors; then FAILED
+
     # Documents (CVs from mails). For now a folder shared with the Recruitment service.
     DOCUMENT_ROOT: Path = BASE_DIR / "storage"
     MAX_REQUEST_BYTES: int = Field(default=1024 * 1024, gt=0)

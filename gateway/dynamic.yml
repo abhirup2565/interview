@@ -9,6 +9,7 @@
 #   GET  /api/notification/v1/inbound-emails
 #                                         ─▶ router notification ─▶ /api/v1/...  ─▶ notification:8000
 #   GET  /api/screening/v1/...            ─▶ router screening    ─▶ /api/v1/...  ─▶ screening:8000
+#   WS   /api/comms/v1/.../ws             ─▶ router comms        ─▶ /api/v1/...  ─▶ comms-and-voice:8000
 #
 # Each service keeps its own /api/v1 paths; only the gateway knows the service prefixes.
 # Anything else (e.g. /metrics, /docs) matches no router and gets 404: those stay internal.
@@ -40,6 +41,23 @@ http:
       rule: PathPrefix(`/api/screening/`)
       middlewares: [api-common, screening-body-limit, screening-prefix]
       service: screening
+
+    # comms_and_voice: invitations and the voice calls. A call is a WebSocket that stays open, so
+    # no buffering (body limit) middleware here: it would read the whole request before passing it on.
+    comms:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/comms/`)
+      middlewares: [api-common, comms-prefix]
+      service: comms
+
+    # The candidate's link is public (the token is the key), so it gets a much lower limit:
+    # guessing tokens is hopeless anyway (32 random bytes), but there's no reason to let anyone try.
+    # The longer rule wins, so this one beats "comms".
+    comms-call:
+      entryPoints: [web]
+      rule: PathPrefix(`/api/comms/v1/call/`)
+      middlewares: [call-link-rate-limit, api-common, comms-prefix]
+      service: comms
 
   middlewares:
     # ---- Shared by every route ----
@@ -76,6 +94,14 @@ http:
         period: 1m
         burst: 5
 
+    # ---- The candidate's call link ----
+    # 10 at once, then one more every 3 s (20 per minute) per client IP.
+    call-link-rate-limit:
+      rateLimit:
+        average: 20
+        period: 1m
+        burst: 10
+
     # ---- Request size ----
     # The gateway reads the whole body before passing it on and refuses one over the limit
     # with 413, so a huge or very slow upload never reaches a service. The limits match each
@@ -105,6 +131,10 @@ http:
       replacePathRegex:
         regex: ^/api/screening/(.*)
         replacement: /api/$1
+    comms-prefix:
+      replacePathRegex:
+        regex: ^/api/comms/(.*)
+        replacement: /api/$1
 
   services:
     # Where requests are sent: the containers' names on the Docker network. One server each
@@ -130,6 +160,14 @@ http:
       loadBalancer:
         servers:
           - url: http://screening:8000
+        healthCheck:
+          path: /api/v1/health
+          interval: 10s
+          timeout: 3s
+    comms:
+      loadBalancer:
+        servers:
+          - url: http://comms-and-voice:8000
         healthCheck:
           path: /api/v1/health
           interval: 10s

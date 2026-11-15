@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 
 import { createDataTableColumnHelper, DataTable, type DataTablePagination } from '@/components/data-table'
 import { formatUtc } from '@/features/authorisation/status'
+import { CallCell } from '@/features/calls/components/CallCell'
 import { CvButton } from '@/features/candidates/components/CvButton'
 import { useApplications } from '@/features/candidates/hooks'
 import { APPLICATION_STATUS_VARIANT } from '@/features/candidates/status'
@@ -34,6 +35,11 @@ const columns = helper.columns([
     id: 'screening',
     header: 'CV screening',
     cell: ({ row }) => <ScreeningCell application={row.original} />,
+  }),
+  helper.display({
+    id: 'call',
+    header: 'Screening call',
+    cell: ({ row }) => <CallCell application={row.original} />,
   }),
   helper.accessor('status', {
     header: 'Status',

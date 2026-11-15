@@ -4,6 +4,7 @@ Notification and Screening).
     Notification ──resume.received──▶ Recruitment ──application.intake_result──▶ Notification
                                                   ──application.received──▶ Screening
     Screening ──screening.completed──▶ Recruitment (the score and suggestion, on the application)
+    Screening ──call_analysis.completed──▶ Recruitment (the screening call's score, on the application)
 """
 
 from datetime import datetime
@@ -18,6 +19,7 @@ class ApplicationEventType:
     APPLICATION_INTAKE_RESULT = "application.intake_result"   # published: the answer to one mail
     APPLICATION_RECEIVED = "application.received"             # published: a new application exists
     SCREENING_COMPLETED = "screening.completed"               # consumed (from Screening): its CV's outcome
+    CALL_ANALYSIS_COMPLETED = "call_analysis.completed"       # consumed (from Screening): its call's outcome
 
 
 AGGREGATE_TYPE = "APPLICATION"
@@ -69,4 +71,17 @@ class ScreeningCompleted(BaseModel):
     score: Decimal | None = None   # out of 100 (DONE only)
     pass_mark: int | None = None
     suggestion: str | None = None  # PASS / BELOW; None without a pass mark
+    reason: str | None = None
+
+
+class CallAnalysisCompleted(BaseModel):
+    """As Screening publishes it (app/call_analysis/events.py there)."""
+
+    analysis_id: int
+    invitation_id: int
+    application_id: int
+    job_code: str
+    status: str                   # DONE, NO_TRANSCRIPT, NO_CRITERIA, FAILED
+    score: Decimal | None = None  # out of 100 (DONE only)
+    complete: bool                # False: the candidate stopped early
     reason: str | None = None

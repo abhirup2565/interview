@@ -22,6 +22,7 @@ const application: Application = {
   inbound_email_id: 5,
   received_at: '2026-11-09T10:00:00',
   screening: null,
+  call: null,
   created_by: 'MAIL_INTAKE',
   created_at: '2026-11-09T10:00:00',
   modified_by: null,

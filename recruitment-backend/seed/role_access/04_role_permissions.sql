@@ -1,4 +1,4 @@
--- Give the ADMIN role every built-in action on every built-in resource (4 x 22 = 88 rows).
+-- Give the ADMIN role every built-in action on every built-in resource (4 x 23 = 92 rows).
 -- Safe to run more than once: existing permissions are skipped.
 INSERT INTO role_permissions (role_id, action_id, resource_id, created_by, created_at)
 SELECT r.id, a.id, res.id, 'SYSTEM', UTC_TIMESTAMP()
@@ -12,7 +12,7 @@ WHERE r.role = 'ADMIN'
       'AUTHORISER', 'AUTHORISER_GROUP', 'AUTHORISATION_TEMPLATE', 'AUTHORISATION_REQUEST',
       'JOB', 'QUESTION', 'QUESTION_CATEGORY', 'QUESTION_GROUP', 'SELECTION_CRITERIA',
       'RESUME_CRITERIA', 'RESUME_CRITERIA_CATEGORY', 'RESUME_CRITERIA_GROUP',
-      'CANDIDATE', 'APPLICATION', 'INBOUND_EMAIL', 'SCREENING'
+      'CANDIDATE', 'APPLICATION', 'INBOUND_EMAIL', 'SCREENING', 'COMMS'
   )
   AND NOT EXISTS (
       SELECT 1 FROM role_permissions p
@@ -32,8 +32,8 @@ WHERE r.role = 'ADMIN'
   );
 
 -- HR_RECRUITER: create, view and edit jobs, read the question bank, submit jobs for
--- approval, and see candidates, applications, received application mails and CV screening
--- results (16 rows).
+-- approval, see candidates, applications, received application mails and CV screening
+-- results, and invite candidates to screening calls and read their transcripts (18 rows).
 -- Safe to run more than once.
 INSERT INTO role_permissions (role_id, action_id, resource_id, created_by, created_at)
 SELECT r.id, a.id, res.id, 'SYSTEM', UTC_TIMESTAMP()
@@ -55,6 +55,8 @@ JOIN (
     UNION ALL SELECT 'READ', 'APPLICATION'
     UNION ALL SELECT 'READ', 'INBOUND_EMAIL'
     UNION ALL SELECT 'READ', 'SCREENING'
+    UNION ALL SELECT 'CREATE', 'COMMS'
+    UNION ALL SELECT 'READ', 'COMMS'
 ) AS g
 JOIN actions a ON a.action_code = g.action_code
 JOIN resources res ON res.resource_code = g.resource_code

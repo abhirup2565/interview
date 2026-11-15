@@ -23,6 +23,14 @@ export interface ApplicationScreening {
   screened_at: string
 }
 
+/** The screening call's analysis (from the Screening service). A suggestion: a person decides. */
+export interface ApplicationCall {
+  status: 'DONE' | 'NO_TRANSCRIPT' | 'NO_CRITERIA' | 'FAILED'
+  score: string | null // out of 100 over all selection criteria
+  complete: boolean | null // false: the candidate stopped early
+  analysed_at: string
+}
+
 export interface Application extends Audit {
   id: number
   candidate: CandidateRef
@@ -37,6 +45,8 @@ export interface Application extends Audit {
   received_at: string
   /** null until the CV has been screened */
   screening: ApplicationScreening | null
+  /** null until a screening call has been analysed */
+  call: ApplicationCall | null
 }
 
 export interface CandidateApplication {

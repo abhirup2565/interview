@@ -23,6 +23,7 @@ URL = "/internal/v1/applications/{}/screening-input"
 
 SCREENING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 REPORTING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)  # a second trusted service
+COMMS_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)      # the comms_and_voice service
 STRANGER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)   # trusted by nobody
 
 
@@ -41,11 +42,14 @@ class FakeJwks:
 
 @pytest.fixture
 def screening_jwks():
-    """Trust "screening" (key s1) and "reporting" (key r1), as SERVICE_TOKEN_ISSUERS would."""
+    """Trust "screening" (key s1), "comms_and_voice" (c1) and "reporting" (r1), as
+    SERVICE_TOKEN_ISSUERS would."""
     fake = FakeJwks(SCREENING_KEY, "s1")
     service_tokens.set_verifier(service_tokens.ServiceTokenVerifier(
         {
             "screening": service_tokens.RemoteKeySet("screening", "test://s", 300, 30, fetch=fake),
+            "comms_and_voice": service_tokens.RemoteKeySet("comms_and_voice", "test://c", 300, 30,
+                                                           fetch=lambda: jwks(COMMS_KEY, "c1")),
             "reporting": service_tokens.RemoteKeySet("reporting", "test://r", 300, 30, fetch=lambda: jwks(REPORTING_KEY, "r1")),
         },
         audience=settings.JWT_ISSUER,
@@ -158,3 +162,88 @@ def test_no_service_is_trusted_unless_configured(client, application):
     service_tokens.set_verifier(None)  # built from settings: SERVICE_TOKEN_ISSUERS is empty in tests
     assert settings.SERVICE_TOKEN_ISSUERS == {}
     assert client.get(URL.format(application.id), headers=bearer(service_token())).status_code == 401
+
+
+# ---------- The screening call's input ----------
+
+CALL_URL = "/internal/v1/applications/{}/call-input"
+
+
+@pytest.fixture
+def call_application(db, world):  # noqa: F811
+    """A published job with selection criteria, a question group and one of the job's own
+    answers, and one application to it."""
+    from app.models.job import JobQuestionAnswer
+    from app.services.job import CriteriaInput
+    from tests.job_helpers import audited
+
+    run_seed_files("application")
+    job = make_job(world, question_group_id=world.group.id)
+    world.jobs.set_selection_criteria(job.id, [
+        CriteriaInput(world.design.id, weightage=50, expected_answer="Can design a multi-service system"),
+        CriteriaInput(world.years.id, expected_min=Decimal(5), expected_max=Decimal(10), weightage=40),
+        CriteriaInput(world.notice.id, expected_yes_no=True, weightage=10),
+    ])
+    db.add(audited(JobQuestionAnswer(job_id=job.id, question_id=world.q1.id, answer="Relocation support of 50,000 INR")))
+    db.commit()
+    submit(world, job)
+    approve(world, job)
+    with as_user(RECRUITER):
+        world.jobs.publish(job.id)
+    assert consume(db, mail_event(job.job_code)) == "processed"
+    return db.scalar(select(Application))
+
+
+def comms_token(**overrides):
+    return service_token(key=COMMS_KEY, kid="c1", iss="comms_and_voice", **overrides)
+
+
+def test_comms_and_voice_gets_everything_the_call_needs(client, call_application, screening_jwks):
+    response = client.get(CALL_URL.format(call_application.id), headers=bearer(comms_token()))
+    assert response.status_code == 200, response.json()
+    data = response.json()["data"]
+
+    assert data["application_id"] == call_application.id
+    assert {k: data["job"][k] for k in ("title", "version", "work_mode", "location", "working_days")} == {
+        "title": "Backend Engineer", "version": 1, "work_mode": "HYBRID", "location": "Pune", "working_days": 5}
+    # Every selection criterion, with its expected answer and weightage.
+    assert [(c["question"], c["type"], c["expected_min"], c["expected_max"], c["expected_yes_no"],
+             c["expected_answer"], c["weightage"]) for c in data["selection_criteria"]] == [
+        ("System design", "WEIGHTED", None, None, None, "Can design a multi-service system", 50),
+        ("Years of Python", "RANGE", "5.00", "10.00", None, None, 40),
+        ("Can join in 30 days?", "YES_NO", None, None, True, None, 10),
+    ]
+    # Every question of the group, in order, with the job's own answer where it has one.
+    assert [(q["question"], q["category"], q["job_answer"]) for q in data["questions"]] == [
+        ("Is relocation offered?", "Logistics", "Relocation support of 50,000 INR"),
+        ("Is there a notice buyout?", "Logistics", None),
+    ]
+    assert data["candidate"] == {"first_name": "Asha", "last_name": "Rao", "email": "asha.rao@example.com",
+                                 "phone": "+919820011111"}
+
+
+def test_screening_gets_it_too_but_no_other_service(client, call_application, screening_jwks):
+    url = CALL_URL.format(call_application.id)
+    assert client.get(url, headers=bearer(service_token())).status_code == 200  # screening: analyses the transcript
+    reporting = service_token(key=REPORTING_KEY, kid="r1", iss="reporting")
+    response = client.get(url, headers=bearer(reporting))
+    assert response.status_code == 403
+    assert response.json()["message"] == "Only the comms_and_voice or screening service may call this"
+
+
+def test_comms_and_voice_may_not_read_the_screening_input(client, call_application, screening_jwks):
+    """Each route names its callers: a second trusted service doesn't open every internal route."""
+    assert client.get(URL.format(call_application.id), headers=bearer(comms_token())).status_code == 403
+
+
+def test_a_job_without_a_question_group_gives_no_questions(client, application, screening_jwks):
+    data = client.get(CALL_URL.format(application.id), headers=bearer(comms_token())).json()["data"]
+    assert (data["questions"], data["selection_criteria"]) == ([], [])
+
+
+def test_call_input_needs_a_service_token(client, admin_headers, call_application, screening_jwks):
+    url = CALL_URL.format(call_application.id)
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=admin_headers).status_code == 401  # an employee token isn't one
+    assert client.get(url, headers=bearer(comms_token(lifetime=-10))).status_code == 401
+    assert client.get(CALL_URL.format(999), headers=bearer(comms_token())).status_code == 404

@@ -25,5 +25,6 @@ FROM (
     UNION ALL SELECT 'APPLICATION', 'Applications to jobs, with their resumes'
     UNION ALL SELECT 'INBOUND_EMAIL', 'Application mails received by the Notification service'
     UNION ALL SELECT 'SCREENING', 'CV screening results of the Screening service'
+    UNION ALL SELECT 'COMMS', 'Screening-call invitations and transcripts (comms_and_voice service)'
 ) AS v
 WHERE NOT EXISTS (SELECT 1 FROM resources r WHERE r.resource_code = v.resource_code);

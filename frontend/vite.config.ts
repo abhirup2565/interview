@@ -14,8 +14,9 @@ export default defineConfig({
     port: 5173,
     // Every API call goes to the API gateway (Traefik, docker compose service "gateway"),
     // which sends /api/recruitment/... and /api/notification/... on to each service.
+    // ws: also pass WebSocket upgrades (the voice calls of /api/comms/...).
     proxy: {
-      '/api': { target: 'http://localhost:8090', changeOrigin: true },
+      '/api': { target: 'http://localhost:8090', changeOrigin: true, ws: true },
     },
   },
   test: {

@@ -20,6 +20,7 @@ from app.core.telemetry import instrument_app, setup_telemetry, shutdown_telemet
 from app.events import logging_observer, outbox_dispatcher, run_dispatch_loop
 from app.messaging import RabbitMqPublisher
 from app.routes import api_router
+from app.routes.internal import call as internal_call
 from app.routes.internal import screening as internal_screening
 from app.services.job import job_approval_observer
 
@@ -101,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix=settings.API_PREFIX)
     # Service-to-service routes: service tokens only, never routed by the gateway.
     app.include_router(internal_screening.router)
+    app.include_router(internal_call.router)
     instrument_app(app, engine)  # a span per request and per SQL query (if OTEL_ENABLED)
     return app
 

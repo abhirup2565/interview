@@ -10,23 +10,11 @@ from typing import Annotated
 from fastapi import Depends, Path
 from sqlalchemy.orm import Session
 
-from app.core.context import get_current_employee_id
 from app.core.database import get_db
-from app.core.exceptions import ForbiddenException
 from app.core.router import StandardAPIRouter
-from app.core.service_tokens import SERVICE_ACTOR_PREFIX
+from app.routes.internal.access import INTERNAL_PREFIX, require_service
 from app.schemas.internal.screening import ScreeningInput
 from app.services.application.application_service import ApplicationService
-
-INTERNAL_PREFIX = "/internal/v1"
-
-
-def require_service(name: str):
-    def check() -> None:
-        if get_current_employee_id() != SERVICE_ACTOR_PREFIX + name:
-            raise ForbiddenException(f"Only the {name} service may call this")
-    return check
-
 
 router = StandardAPIRouter(prefix=INTERNAL_PREFIX, tags=["Internal (service to service)"])
 

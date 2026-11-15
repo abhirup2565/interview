@@ -1,0 +1,109 @@
+"""Calls the Recruitment service's /internal routes, as the comms_and_voice *service* (not as a person).
+
+    comms_and_voice                                              Recruitment
+    service_token(): {iss: comms_and_voice, sub: comms_and_voice,
+                      aud: hr-recruitment, type: service,  ──▶  GET /internal/v1/...
+                      exp: now + 60 s}, signed with OUR        checks it with our public key,
+                      private key (app/core/signing_key.py)    from our /.well-known/jwks.json
+
+- A fresh token per call: it lives SERVICE_TOKEN_SECONDS (60 s), so a copied one is soon useless.
+- Over the Docker network (http://backend:8000), never through the gateway: the gateway has no
+  route to /internal.
+- The call continues the current trace (traceparent header), so Tempo shows it under the
+  caller's span, and Recruitment's span under it.
+"""
+
+import json
+import logging
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import jwt
+from opentelemetry import propagate
+from opentelemetry.trace import SpanKind
+
+from app.core import telemetry
+from app.core.config import settings
+from app.core.signing_key import ALGORITHM, signing_key
+
+logger = logging.getLogger(__name__)
+
+SERVICE_TOKEN_TYPE = "service"
+
+
+def service_token(now: datetime | None = None) -> str:
+    """A short-lived token saying "this is the comms_and_voice service", for Recruitment only."""
+    now = now or datetime.now(timezone.utc)
+    key = signing_key()
+    claims = {
+        "iss": settings.SERVICE_TOKEN_ISSUER,
+        "sub": settings.SERVICE_TOKEN_ISSUER,
+        "aud": settings.RECRUITMENT_AUDIENCE,
+        "type": SERVICE_TOKEN_TYPE,
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + timedelta(seconds=settings.SERVICE_TOKEN_SECONDS),
+    }
+    return jwt.encode(claims, key.private_key, algorithm=ALGORITHM, headers={"kid": key.kid})
+
+
+class RecruitmentError(Exception):
+    """A failed call. `status` is None when Recruitment couldn't be reached at all."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def retryable(self) -> bool:
+        """Worth trying again later: Recruitment down, overloaded or failing (not a 4xx answer)."""
+        return self.status is None or self.status == 429 or self.status >= 500
+
+
+class RecruitmentClient:
+    def __init__(self, base_url: str, timeout: float, opener: Callable[..., Any] = urllib.request.urlopen):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self._open = opener  # tests pass a fake
+
+    @classmethod
+    def from_settings(cls) -> "RecruitmentClient":
+        return cls(settings.RECRUITMENT_INTERNAL_URL, settings.RECRUITMENT_TIMEOUT_SECONDS)
+
+    def call_input(self, application_id: int) -> dict[str, Any]:
+        """What a screening call needs: the job, all its selection criteria and questions (with the
+        job's own answers), and the candidate's name and email."""
+        return self._get(f"/internal/v1/applications/{application_id}/call-input")["data"]
+
+    def _get(self, path: str) -> dict[str, Any]:
+        url = self.base_url + path
+        with telemetry.tracer.start_as_current_span(
+            "GET recruitment " + path.rsplit("/", 1)[-1],
+            kind=SpanKind.CLIENT,
+            attributes={"http.request.method": "GET", "url.full": url, "peer.service": "recruitment"},
+        ) as span:
+            headers = {"Authorization": f"Bearer {service_token()}", "Accept": "application/json"}
+            propagate.inject(headers)  # traceparent of this span
+            request = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with self._open(request, timeout=self.timeout) as response:
+                    span.set_attribute("http.response.status_code", response.status)
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                span.set_attribute("http.response.status_code", exc.code)
+                message = _message(exc)
+                raise RecruitmentError(f"Recruitment answered {exc.code} for {path}: {message}", exc.code) from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise RecruitmentError(f"Recruitment could not be reached ({url}): {exc}") from exc
+
+
+def _message(error: urllib.error.HTTPError) -> str:
+    """The "message" of Recruitment's standard error body, if there is one."""
+    try:
+        return str(json.load(error).get("message") or error.reason)
+    except Exception:
+        return str(error.reason)

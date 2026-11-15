@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, SmallInteger, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, SmallInteger, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.audit_mixin import AuditMixin
@@ -60,6 +60,14 @@ class Application(AuditMixin, Base):
     screening_pass_mark: Mapped[int | None] = mapped_column(SmallInteger, default=None)
     screening_suggestion: Mapped[str | None] = mapped_column(String(10), default=None)  # PASS / BELOW
     screened_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # when Screening finished it
+
+    # The screening call's analysis, from the Screening service (call_analysis.completed). The
+    # same idea: a summary here; the answers, quotes and transcript stay in Screening and
+    # comms_and_voice. Empty until a call has been analysed.
+    call_status: Mapped[str | None] = mapped_column(String(20), default=None)  # DONE, NO_TRANSCRIPT, NO_CRITERIA, FAILED
+    call_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), default=None, index=True)  # out of 100
+    call_complete: Mapped[bool | None] = mapped_column(Boolean, default=None)  # False: the candidate stopped early
+    call_analysed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
     candidate: Mapped[Candidate] = relationship(back_populates="applications")
     job: Mapped[Job] = relationship()
